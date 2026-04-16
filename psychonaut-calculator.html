@@ -1,0 +1,1582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Psychonaut Calculator — Harm Reduction Reference</title>
+  <meta name="description" content="Evidence-based psychedelic dosing reference. Real-world doses, routes of administration, drug interactions, and session tracking. Harm reduction tool."/>
+  <!-- React + ReactDOM -->
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <!-- Babel standalone for JSX transform -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #F8F7F4; }
+    #root { min-height: 100vh; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function fmtElapsed(ms) {
+  if (ms < 0) ms = 0;
+  const s = Math.floor(ms/1000), h = Math.floor(s/3600), m = Math.floor((s%3600)/60), sec = s%60;
+  if (h > 0) return `${h}h ${m.toString().padStart(2,"0")}m`;
+  return `${m}m ${sec.toString().padStart(2,"0")}s`;
+}
+function fmtTime(ts) { return new Date(ts).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}); }
+
+const roundGrams = g => g < 1 ? Math.round(g/0.05)*0.05 : Math.round(g/0.25)*0.25;
+const fmtGrams = g => {
+  const r = roundGrams(g);
+  if (r < 1) return r.toFixed(2);
+  if (r%1 === 0) return r.toFixed(1);
+  return r.toFixed(2).replace(/0$/,"");
+};
+
+// ─── Mushroom alkaloid % by strain ───────────────────────────────────────────
+const SHROOM_ALK = {
+  cubensis:       {lo:0.50, hi:0.90},
+  golden_teacher: {lo:0.45, hi:0.75},
+  transkei:       {lo:0.70, hi:1.10},
+  penis_envy:     {lo:1.20, hi:2.00},
+  albino_pe:      {lo:1.40, hi:2.20},
+  wild:           {lo:0.40, hi:1.80},
+};
+
+// ─── Safety color system ──────────────────────────────────────────────────────
+const SC = {
+  low:    {bg:"#E8F5E9", text:"#2E7D32", label:"Lower Risk"},
+  medium: {bg:"#FFF3E0", text:"#E65100", label:"Moderate Risk"},
+  high:   {bg:"#FFEBEE", text:"#C62828", label:"Higher Risk"},
+};
+
+// ─── Substance Library ────────────────────────────────────────────────────────
+// Structure:
+//   featured: shown in grid by default
+//   noSafeDose: shows warning card instead
+//   group: used to visually cluster substances
+//   roas: array of route-of-administration objects, each with full dose table
+//     If only one ROA, selector is hidden
+//   varieties: optional strain/form selector that adjusts gram doses
+
+const substances = [
+
+  // ════════════════════════════════════════════════════════════
+  // GROUP: CLASSIC TRYPTAMINES
+  // ════════════════════════════════════════════════════════════
+  {
+    id:"psilocybin", name:"Psilocybin Mushrooms", aka:"Shrooms / Magic Mushrooms",
+    color:"#7B61FF", bg:"#F0EEFF", featured:true, group:"tryptamines",
+    searchTerms:["mushrooms","shrooms","psilocybin","magic mushrooms","fungi","psilocin","psilocybe"],
+    showMgEquiv:true,
+    varieties:[
+      {id:"cubensis",       label:"Cubensis (average)",       mult:1.0,  note:"~0.5–0.9% alkaloids. Most common. Baseline."},
+      {id:"golden_teacher", label:"Golden Teacher",           mult:0.9,  note:"~0.45–0.75% alkaloids. Slightly milder."},
+      {id:"transkei",       label:"Transkei / African",       mult:1.3,  note:"~0.7–1.1% alkaloids. Notably visual."},
+      {id:"penis_envy",     label:"Penis Envy",               mult:2.5,  note:"~1.2–2.0% alkaloids. 2–3× average cubensis. Treat as a different drug."},
+      {id:"albino_pe",      label:"Albino Penis Envy",        mult:2.8,  note:"~1.4–2.2% alkaloids. Extreme potency."},
+      {id:"wild",           label:"Wavy Caps / Wild foraged", mult:null, note:"Potency varies wildly — cannot calculate."},
+    ],
+    roas:[{
+      id:"oral", label:"Oral", icon:"💊",
+      bio:"~100% (first pass)",
+      onset:"30–60 min", peak:"2–4 hrs", duration:"4–6 hrs",
+      roaNote:"Standard route. Always taken orally — mushrooms are inactive by any other route without extraction.",
+      doses:[
+        {label:"Microdose", range:[0.05,0.25], desc:"Sub-perceptual. Mood lift, focus, creativity. No trip.", safety:"low"},
+        {label:"Light",     range:[0.25,1.5],  desc:"Threshold to mild effects. Some mood shift, subtle visuals.", safety:"low"},
+        {label:"Common",    range:[1.5,3.0],   desc:"Clear psychedelic effects. Introspective. Typical starting point.", safety:"medium"},
+        {label:"Strong",    range:[3.0,5.0],   desc:"Strong visuals, ego softening. Set & setting critical.", safety:"medium"},
+        {label:"Heavy",     range:[5.0,7.0],   desc:"Ego dissolution likely. Experienced users only. Sitter recommended.", safety:"high"},
+      ],
+      unit:"g", isGrams:true,
+    }],
+    notes:"Onset 30–60 min. Peak 2–4 hrs. Duration 4–6 hrs. Empty stomach speeds onset significantly. Potency varies batch-to-batch even within strains.",
+    warning:"Contraindicated with lithium (seizure risk) and MAOIs. Avoid with personal or family history of psychosis or schizophrenia.",
+    redoseAllowed:false, redoseNote:"Redosing mid-trip extends duration unpredictably without proportionally increasing effects. Not recommended.",
+  },
+  {
+    id:"dmt", name:"DMT", aka:"N,N-DMT / The Spirit Molecule",
+    color:"#E040FB", bg:"#FDF0FF", featured:true, group:"tryptamines",
+    searchTerms:["dmt","spirit molecule","dimitri","n,n-dmt","nn dmt","spice","nn-dmt"],
+    roas:[
+      {
+        id:"smoked", label:"Smoked / Vaped", icon:"💨",
+        bio:"~70–80% (smoked)", onset:"15–60 sec", peak:"2–5 min", duration:"5–20 min",
+        roaNote:"Most common recreational route. Extremely fast onset — effects begin before finishing the dose. Use a glass pipe or specialized vaporizer on low heat. Hold each hit in for 10+ seconds.",
+        doses:[
+          {label:"Threshold", range:[2,5],   desc:"Slight visual shift, body tingling. Barely perceptible.", safety:"low"},
+          {label:"Light",     range:[10,20], desc:"Mild visuals, partial breakthrough. Music enhancement.", safety:"low"},
+          {label:"Common",    range:[20,40], desc:"Strong visuals, ego disruption. Immersive experience.", safety:"medium"},
+          {label:"Strong",    range:[40,60], desc:"Full breakthrough. Complete dissociation from reality. Entities common.", safety:"high"},
+        ],
+        unit:"mg",
+      },
+      {
+        id:"changa", label:"Changa (DMT + MAOI herb)", icon:"🌿",
+        bio:"~50–70% (smoked)", onset:"30–90 sec", peak:"5–10 min", duration:"10–20 min",
+        roaNote:"DMT content in changa varies widely (20–50% typical). Effects are smoother and longer than pure DMT. The MAOI herb allows more DMT to reach the brain. Start with a small test puff. Cannot calculate precise dose without knowing DMT concentration.",
+        doses:[
+          {label:"Light",  range:[15,30], desc:"Gentle onset. Color enhancement, mood lift.", safety:"low"},
+          {label:"Common", range:[30,60], desc:"Full experience. More forgiving than pure DMT.", safety:"medium"},
+          {label:"Strong", range:[60,90], desc:"Intense. Extended duration due to MAOI activity.", safety:"high"},
+        ],
+        unit:"mg of changa blend",
+        caution:"MAOI content — dangerous if combined with serotonergic drugs.",
+      },
+    ],
+    notes:"Tolerance resets within hours. You will be completely incapacitated during the experience. Technique matters enormously.",
+    warning:"Extremely dangerous with MAOIs unless intentionally combined as in changa/ayahuasca. Sober sitter is non-negotiable.",
+    redoseAllowed:false, redoseNote:"You will be fully incapacitated. Have a sitter manage any redose decisions.",
+  },
+  {
+    id:"5_meo_dmt", name:"5-MeO-DMT", aka:"The Toad / God Molecule",
+    color:"#C0392B", bg:"#FDEDEC", featured:true, group:"tryptamines",
+    searchTerms:["5-meo-dmt","5meo","toad","bufo","god molecule","5-methoxy","5meo dmt"],
+    roas:[
+      {
+        id:"smoked", label:"Smoked / Vaped (synthetic)", icon:"💨",
+        bio:"~70–80% (smoked)", onset:"0–30 sec", peak:"1–5 min", duration:"15–30 min",
+        roaNote:"Active at doses as low as 1–2mg. This is NOT N,N-DMT — it is 4–6× more potent by weight. Start at 3–5mg and wait. Use synthetic material, not toad secretion, for ethical and consistency reasons.",
+        doses:[
+          {label:"Threshold", range:[1,2],   desc:"Subtle shift. Surprisingly powerful even here.", safety:"low"},
+          {label:"Light",     range:[2,5],   desc:"Strong effects. Body sensation, ego disruption.", safety:"medium"},
+          {label:"Common",    range:[5,10],  desc:"Ego dissolution for most users. Overwhelming.", safety:"high"},
+          {label:"Strong",    range:[10,20], desc:"Complete dissolution. Not for inexperienced users.", safety:"high"},
+        ],
+        unit:"mg",
+      },
+      {
+        id:"insufflated", label:"Insufflated (synthetic)", icon:"👃",
+        bio:"~30–40%", onset:"3–5 min", peak:"10–20 min", duration:"30–45 min",
+        roaNote:"Slower onset allows slightly more control than smoked. Higher dose required. Less efficient but some prefer the gradual buildup.",
+        doses:[
+          {label:"Threshold", range:[3,5],   desc:"Subtle perceptual shift.", safety:"low"},
+          {label:"Light",     range:[5,10],  desc:"Strong body effects, ego disruption.", safety:"medium"},
+          {label:"Common",    range:[8,15],  desc:"Full ego dissolution for most users.", safety:"high"},
+          {label:"Strong",    range:[10,25], desc:"Extreme. Overwhelming. Sitter essential.", safety:"high"},
+        ],
+        unit:"mg",
+      },
+    ],
+    notes:"Duration 15–30 min smoked. COMPLETELY different from N,N-DMT despite similar name. Deaths have been reported from unsupervised use. Integration support strongly recommended.",
+    warning:"NEVER combine with MAOIs or SSRIs — potentially fatal serotonin syndrome. Sober sitter is non-negotiable. One of the most powerful substances known.",
+    redoseAllowed:false, redoseNote:"Do not redose. A full dose is already overwhelming. Have a sitter.",
+  },
+  {
+    id:"4_aco_dmt", name:"4-AcO-DMT", aka:"Synthetic Shrooms / Psilacetin",
+    color:"#9575CD", bg:"#EDE7F6", featured:false, group:"tryptamines",
+    searchTerms:["4-aco-dmt","4aco","psilacetin","synthetic shrooms","o-acetylpsilocin","4 aco"],
+    roas:[{
+      id:"oral", label:"Oral", icon:"💊",
+      bio:"~80–90%", onset:"20–40 min", peak:"2–3 hrs", duration:"4–6 hrs",
+      roaNote:"Metabolizes to psilocin in the body. Faster onset than mushrooms. Very similar experience but often described as cleaner. Fumarate salt: multiply dose by ~1.15 for equivalent to HCl.",
+      doses:[
+        {label:"Light",  range:[5,15],  desc:"Mild euphoria, visual enhancement.", safety:"low"},
+        {label:"Common", range:[15,25], desc:"Full psychedelic. Very similar to mushrooms.", safety:"medium"},
+        {label:"Strong", range:[25,35], desc:"Strong visuals, ego dissolution. Experienced users.", safety:"high"},
+        {label:"Heavy",  range:[35,50], desc:"Overwhelming. Heroic territory.", safety:"high"},
+      ],
+      unit:"mg",
+    }],
+    notes:"Onset 20–40 min. Duration 4–6 hrs. Faster onset than mushrooms. Often described as cleaner or clearer headspace.",
+    warning:"Research chemical — long-term safety unknown. Ehrlich reagent turns purple. Avoid with MAOIs and lithium.",
+    redoseAllowed:false, redoseNote:"Tolerance builds rapidly. Not recommended.",
+  },
+
+  // ════════════════════════════════════════════════════════════
+  // GROUP: LYSERGAMIDES
+  // ════════════════════════════════════════════════════════════
+  {
+    id:"lsd", name:"LSD", aka:"Acid / Tabs / Lucy",
+    color:"#00C9A7", bg:"#E6FBF7", featured:true, group:"lysergamides",
+    searchTerms:["lsd","acid","tabs","lucy","lysergic","blotter","gel tabs","acid tabs"],
+    varieties:[
+      {id:"standard", label:"Standard blotter tab (~75–100µg)", mult:1.0,  note:"Typical street tab. Baseline."},
+      {id:"half_tab", label:"Half a tab",                      mult:0.5,  note:"Good starting point for first timers."},
+      {id:"strong",   label:"Strong / festival tab (~150µg+)", mult:1.5,  note:"Common at festivals. Adjust expectations."},
+      {id:"gel",      label:"Gel tab",                        mult:1.2,  note:"Often slightly stronger than blotter."},
+      {id:"liquid",   label:"Liquid (per drop)",              mult:1.0,  note:"Typically dosed to tab-equivalent by maker."},
+    ],
+    roas:[{
+      id:"oral", label:"Oral / Sublingual", icon:"💊",
+      bio:"~70–80%", onset:"30–90 min", peak:"3–5 hrs", duration:"8–12 hrs",
+      roaNote:"Taken orally or held under tongue (sublingual slightly faster onset). NOT weight-dependent — dose is the same regardless of body size. Street tabs vary wildly. Ehrlich reagent test is mandatory.",
+      doses:[
+        {label:"Microdose", range:[5,25],    desc:"Sub-perceptual to threshold. Creative focus, mood lift. No full trip.", safety:"low"},
+        {label:"Light",     range:[25,75],   desc:"Mild visuals, mood enhancement. Good first dose.", safety:"low"},
+        {label:"Common",    range:[75,150],  desc:"Classic psychedelic experience. Visuals, time distortion, euphoria.", safety:"medium"},
+        {label:"Strong",    range:[150,300], desc:"Intense. Ego dissolution possible. Demanding.", safety:"high"},
+        {label:"Heavy",     range:[300,500], desc:"Extreme. Experienced users only. Sitter essential.", safety:"high"},
+      ],
+      unit:"µg",
+    }],
+    notes:"Onset 30–90 min. Duration 8–12 hrs. Not weight-dependent. Effects increase non-linearly above ~150µg. Reagent test essential — NBOMe compounds are deadly and commonly sold as LSD.",
+    warning:"Never combine with lithium. Avoid with personal or family history of psychosis. 12-hour duration demands clearing your schedule.",
+    redoseAllowed:false, redoseNote:"Tolerance builds within hours. Redosing has minimal added effect and only extends duration.",
+  },
+  {
+    id:"1p_lsd", name:"1P-LSD", aka:"1-Propionyl-LSD",
+    color:"#00ACC1", bg:"#E0F7FA", featured:false, group:"lysergamides",
+    searchTerms:["1p-lsd","1plsd","1-propionyl","prolysergide","legal acid","lsd prodrug","1p lsd"],
+    roas:[{
+      id:"oral", label:"Oral / Sublingual", icon:"💊",
+      bio:"~70%", onset:"45–90 min", peak:"3–5 hrs", duration:"8–12 hrs",
+      roaNote:"Prodrug of LSD. Converts to LSD in the body. Onset slightly slower than LSD. Dose approximately 10–25% higher than equivalent LSD dose for same effect.",
+      doses:[
+        {label:"Light",  range:[50,100],  desc:"Equivalent to ~40–80µg LSD. Mild experience.", safety:"low"},
+        {label:"Common", range:[100,200], desc:"Equivalent to ~80–160µg LSD. Classic experience.", safety:"medium"},
+        {label:"Strong", range:[200,400], desc:"Equivalent to ~160–320µg LSD. Intense.", safety:"high"},
+      ],
+      unit:"µg",
+    }],
+    notes:"Prodrug — body converts to LSD. Onset slightly slower. Legal status varies by country.",
+    warning:"Ehrlich reagent test recommended. Legal in some jurisdictions, controlled in others.",
+    redoseAllowed:false, redoseNote:"Same as LSD — tolerance builds within hours.",
+  },
+  {
+    id:"al_lad", name:"AL-LAD", aka:"Lysergic Acid 2,4-dimethylazetidide",
+    color:"#26A69A", bg:"#E0F2F1", featured:false, group:"lysergamides",
+    searchTerms:["al-lad","allad","lsd analogue","azetidide","al lad"],
+    roas:[{
+      id:"oral", label:"Oral / Sublingual", icon:"💊",
+      bio:"~70%", onset:"45–75 min", peak:"2–4 hrs", duration:"6–8 hrs",
+      roaNote:"More colorful and visual than LSD. Less introspective. Generally considered gentler. Shorter duration than LSD.",
+      doses:[
+        {label:"Light",  range:[50,100],  desc:"Colorful, visual. Less introspective than LSD.", safety:"low"},
+        {label:"Common", range:[100,200], desc:"Full experience. More playful, sensory than LSD.", safety:"medium"},
+        {label:"Strong", range:[200,300], desc:"Intense visuals. Ego dissolution possible.", safety:"high"},
+      ],
+      unit:"µg",
+    }],
+    notes:"Onset 45–75 min. Duration 6–8 hrs (shorter than LSD). More visual and sensory.",
+    warning:"Research chemical. Ehrlich test does NOT react — use specialized reagents.",
+    redoseAllowed:false, redoseNote:"Tolerance builds rapidly.",
+  },
+
+  // ════════════════════════════════════════════════════════════
+  // GROUP: PHENETHYLAMINES / EMPATHOGENS
+  // ════════════════════════════════════════════════════════════
+  {
+    id:"mdma", name:"MDMA", aka:"Ecstasy / Molly / Mandy",
+    color:"#FF6B6B", bg:"#FFF0F0", featured:true, group:"empathogens",
+    searchTerms:["mdma","ecstasy","molly","mandy","e","x","rolls","beans","emma"],
+    varieties:[
+      {id:"crystal", label:"Crystal / powder (reagent-tested)", mult:1.0,  note:"Verified MDMA. Baseline for all calculations."},
+      {id:"pressed", label:"Pressed pill (unverified)",         mult:null, note:"Purity unknown. Fentanyl contamination increasingly common. Cannot calculate safely."},
+    ],
+    roas:[
+      {
+        id:"oral", label:"Oral", icon:"💊",
+        bio:"~75%", onset:"30–70 min", peak:"60–90 min post-onset", duration:"3–5 hrs",
+        roaNote:"Standard route. Most consistent absorption and experience. Take on empty or light stomach for best onset. This is the baseline Erowid dose table.",
+        warningZone:{above:150, label:"⚠ Strong/Heavy territory above 150mg — significantly increased adverse effect risk"},
+        doses:[
+          {label:"Threshold",                   range:[30,40],   desc:"Barely perceptible. Subtle mood shift.", safety:"low"},
+          {label:"Light",                        range:[40,75],   desc:"Mild euphoria. Some empathogenic effects.", safety:"low"},
+          {label:"Common — sensitive / smaller", range:[60,90],   desc:"Full empathogenic experience for lighter or more sensitive individuals.", safety:"medium"},
+          {label:"Common — most people",         range:[75,125],  desc:"Full empathogenic experience. Typical recreational / therapeutic range.", safety:"medium"},
+          {label:"Common — larger / less sensitive", range:[110,150], desc:"Full effects for larger body size or lower sensitivity.", safety:"medium"},
+          {label:"Strong",                       range:[150,200], desc:"Intense. Higher adverse effect risk. Not recommended without experience.", safety:"high"},
+          {label:"Heavy",                        range:[200,250], desc:"Dangerous territory. Significantly increased neurotoxicity and cardiovascular risk.", safety:"high"},
+        ],
+      },
+      {
+        id:"insufflated", label:"Insufflated (Snorted)", icon:"👃",
+        bio:"~65%", onset:"15–30 min", peak:"30–60 min post-onset", duration:"2.5–4 hrs",
+        roaNote:"Faster onset, shorter duration than oral. Bioavailability slightly lower — take ~75–80% of your usual oral dose. Harsher comeup. Increased nasal irritation. Not recommended with unknown powders.",
+        adjustment:"Use 75–80% of your oral dose",
+        doses:[
+          {label:"Light",                    range:[30,60],   desc:"Mild euphoria. Fast onset.", safety:"low"},
+          {label:"Common — most people",     range:[60,100],  desc:"Full experience. Shorter than oral route.", safety:"medium"},
+          {label:"Common — larger / less sensitive", range:[85,120], desc:"Full effects for larger individuals.", safety:"medium"},
+          {label:"Strong",                   range:[120,160], desc:"Intense. Higher risk. Shorter duration than oral at this level.", safety:"high"},
+        ],
+      },
+      {
+        id:"rectal", label:"Rectal (Plugging)", icon:"💉",
+        bio:"~85%", onset:"10–20 min", peak:"30–60 min post-onset", duration:"3–5 hrs",
+        roaNote:"Higher bioavailability than oral or insufflated. Faster onset than oral. Smoother absorption curve — often described as more gentle on the cardiovascular system. Use ~80–90% of your oral dose. Sterile syringe (no needle), dissolve in small amount of water.",
+        adjustment:"Use 80–90% of your oral dose",
+        doses:[
+          {label:"Light",                    range:[35,65],   desc:"Mild empathogenic effects. Smooth onset.", safety:"low"},
+          {label:"Common — most people",     range:[65,110],  desc:"Full experience. Higher bioavailability than oral.", safety:"medium"},
+          {label:"Common — larger / less sensitive", range:[95,135], desc:"Full effects. Adjust from oral baseline.", safety:"medium"},
+          {label:"Strong",                   range:[135,175], desc:"Intense. Risk increases significantly here.", safety:"high"},
+        ],
+      },
+    ],
+    notes:"Redose once at 50–75% of initial dose, minimum 90 min after first dose. Hydrate 500ml/hr if dancing — do NOT overhydrate if sedentary (hyponatremia risk). Space use 3+ months apart. Tolerance builds rapidly.",
+    warning:"Extremely dangerous with MAOIs — potentially fatal. Hyperthermia and serotonin syndrome risk. Always fentanyl-test pressed pills. Neurotoxic at high doses.",
+    redoseAllowed:true, redoseMultiplier:0.625, redoseWindowMin:90, redoseMaxCount:1,
+    redoseNote:"Redose once only at 50–75% of initial dose. Wait 90+ min. Never redose more than once.",
+  },
+  {
+    id:"mda", name:"MDA", aka:"Sass / Love Drug / Tenamfetamine",
+    color:"#FF8C42", bg:"#FFF5EE", featured:true, group:"empathogens",
+    searchTerms:["mda","sass","love drug","tenamfetamine","sassafras"],
+    varieties:[
+      {id:"powder", label:"Powder (reagent-tested)", mult:1.0, note:"More psychedelic than MDMA. Longer, harder duration."},
+    ],
+    roas:[
+      {
+        id:"oral", label:"Oral", icon:"💊",
+        bio:"~75%", onset:"20–90 min", peak:"2–3 hrs", duration:"5–8 hrs",
+        roaNote:"Erowid confirms MDA doses are nearly identical to MDMA by weight. MDA is more physically stimulating and psychedelic while MDMA is more empathogenic. Duration significantly longer than MDMA.",
+        warningZone:{above:150, label:"⚠ Strong/Heavy territory above 150mg — higher neurotoxicity than MDMA"},
+        doses:[
+          {label:"Threshold",                     range:[30,40],   desc:"Barely perceptible.", safety:"low"},
+          {label:"Light",                         range:[40,60],   desc:"Mild stimulant and empathogenic effects.", safety:"low"},
+          {label:"Common — sensitive / smaller",  range:[60,90],   desc:"Full experience for lighter individuals.", safety:"medium"},
+          {label:"Common — most people",          range:[75,125],  desc:"Full entactogenic + mild psychedelic experience.", safety:"medium"},
+          {label:"Common — larger / less sensitive", range:[110,150], desc:"Full effects for larger individuals.", safety:"medium"},
+          {label:"Strong",                        range:[150,200], desc:"Intense. More psychedelic than MDMA. Higher neurotoxicity risk.", safety:"high"},
+          {label:"Heavy",                         range:[200,250], desc:"Dangerous. Significantly increased neurotoxicity.", safety:"high"},
+        ],
+      },
+      {
+        id:"insufflated", label:"Insufflated (Snorted)", icon:"👃",
+        bio:"~65%", onset:"15–30 min", peak:"30–60 min post-onset", duration:"4–6 hrs",
+        roaNote:"Same ROA adjustments as MDMA — use ~75–80% of oral dose. Faster onset, slightly shorter duration. Not commonly done due to harsh nature of MDA powder.",
+        adjustment:"Use 75–80% of your oral dose",
+        doses:[
+          {label:"Light",                    range:[30,50],  desc:"Mild stimulant effects. Fast onset.", safety:"low"},
+          {label:"Common — most people",     range:[60,100], desc:"Full experience. Shorter than oral.", safety:"medium"},
+          {label:"Strong",                   range:[120,160],desc:"Intense. Higher neurotoxicity risk at this level.", safety:"high"},
+        ],
+      },
+      {
+        id:"rectal", label:"Rectal (Plugging)", icon:"💉",
+        bio:"~85%", onset:"10–20 min", peak:"30–60 min post-onset", duration:"5–8 hrs",
+        roaNote:"Higher bioavailability than oral. Use ~80–90% of oral dose. Same principles as MDMA plugging apply.",
+        adjustment:"Use 80–90% of your oral dose",
+        doses:[
+          {label:"Light",                    range:[35,55],  desc:"Mild empathogenic effects. Smooth onset.", safety:"low"},
+          {label:"Common — most people",     range:[65,110], desc:"Full experience. Higher bioavailability.", safety:"medium"},
+          {label:"Strong",                   range:[130,175],desc:"Intense. Higher neurotoxicity than MDMA.", safety:"high"},
+        ],
+      },
+    ],
+    notes:"Onset 20–90 min. Duration 5–8 hrs — significantly longer than MDMA. More neurotoxic than MDMA. Do not redose.",
+    warning:"Higher neurotoxicity than MDMA. MAOIs are life-threatening in combination. Hyperthermia risk. Do not redose.",
+    redoseAllowed:false, redoseNote:"MDA's higher neurotoxicity and 5–8 hr duration make redosing inadvisable.",
+  },
+  {
+    id:"6apb", name:"6-APB", aka:"Benzofury / Benzo Fury",
+    color:"#FF7043", bg:"#FBE9E7", featured:false, group:"empathogens",
+    searchTerms:["6-apb","6apb","benzofury","benzo fury","empathogen","mdma-like","benzofuran"],
+    roas:[{
+      id:"oral", label:"Oral", icon:"💊",
+      bio:"~70%", onset:"60–120 min", peak:"3–5 hrs", duration:"8–12 hrs",
+      roaNote:"Significantly longer duration than MDMA. More psychedelic character. Slow onset — do not redose thinking it hasn't worked.",
+      doses:[
+        {label:"Light",  range:[50,75],   desc:"Subtle empathogenic effects.", safety:"low"},
+        {label:"Common", range:[75,130],  desc:"Full MDMA-like experience with psychedelic overlay.", safety:"medium"},
+        {label:"Strong", range:[130,150], desc:"Intense. Long and demanding.", safety:"high"},
+      ],
+      unit:"mg",
+    }],
+    notes:"Onset 60–120 min. Duration 8–12 hrs. More psychedelic than MDMA.",
+    warning:"Research chemical. Do not combine with MAOIs or serotonergics. Cardiovascular risk.",
+    redoseAllowed:false, redoseNote:"8–12 hr duration makes redosing inadvisable.",
+  },
+
+  // ════════════════════════════════════════════════════════════
+  // GROUP: PHENETHYLAMINES (PSYCHEDELIC)
+  // ════════════════════════════════════════════════════════════
+  {
+    id:"mescaline", name:"Mescaline", aka:"Peyote / San Pedro / Huachuma",
+    color:"#4CAF50", bg:"#F0FAF0", featured:true, group:"phenethylamines",
+    searchTerms:["mescaline","peyote","san pedro","cactus","huachuma","wachuma","lophophora"],
+    varieties:[
+      {id:"hcl",  label:"Mescaline HCl (extracted)",       mult:1.0,  note:"Most reliable. Baseline dose table."},
+      {id:"sulf", label:"Mescaline sulfate",                mult:1.11, note:"11% heavier than HCl — need 11% more for same effect."},
+      {id:"peyote",    label:"Peyote buttons (dried)",      mult:null, note:"~3–6% mescaline. Too variable to calculate precisely."},
+      {id:"san_pedro", label:"San Pedro cactus (dried)",    mult:null, note:"0.5–2% mescaline. Highly variable."},
+    ],
+    roas:[{
+      id:"oral", label:"Oral", icon:"💊",
+      bio:"~90%", onset:"60–120 min", peak:"3–6 hrs", duration:"10–12 hrs",
+      roaNote:"Always taken orally. Nausea in first 1–2 hrs is extremely common — plan for it. Standard dose 200–500mg (Erowid). One of the longest psychedelic durations — clear your entire day.",
+      doses:[
+        {label:"Low",     range:[100,200], desc:"Mild buzz. Some color enhancement, mild euphoria.", safety:"low"},
+        {label:"Common",  range:[200,300], desc:"Average working dose. Strong visuals, introspective.", safety:"medium"},
+        {label:"High",    range:[300,500], desc:"Intense. Ego dissociation possible. All-day commitment.", safety:"medium"},
+        {label:"Extreme", range:[500,800], desc:"Experienced explorers only. Overwhelming.", safety:"high"},
+      ],
+      unit:"mg of mescaline HCl",
+    }],
+    notes:"Onset 60–120 min. Duration 10–12 hrs. Standard dose 200–500mg (Erowid). Nausea first 1–2 hrs is common. One of the most gentle and euphoric psychedelics at moderate doses.",
+    warning:"Contraindicated with MAOIs and lithium. Plant material dosing is too variable for reliable harm reduction — extracted mescaline only.",
+    redoseAllowed:false, redoseNote:"10–12 hour duration makes redosing inadvisable.",
+  },
+  {
+    id:"2cb", name:"2C-B", aka:"Nexus / Bees / Pink Cocaine",
+    color:"#FF69B4", bg:"#FFF0F8", featured:true, group:"phenethylamines",
+    searchTerms:["2cb","2c-b","nexus","bees","pink cocaine","phenethylamine","2c-b"],
+    varieties:[
+      {id:"powder", label:"Pure powder (weighed precisely)", mult:1.0,  note:"Milligram-accurate scale essential. 5mg is a very meaningful difference."},
+      {id:"pressed", label:"Pressed pill (unverified)",     mult:null, note:"Cannot calculate safely. Reagent test mandatory."},
+    ],
+    roas:[
+      {
+        id:"oral", label:"Oral", icon:"💊",
+        bio:"~90%", onset:"45–75 min", peak:"2–3 hrs", duration:"4–6 hrs",
+        roaNote:"Standard route. Erowid: Threshold 2–5mg, Light 5–15mg, Common 15–25mg, Strong 25–50mg. Very dose-sensitive — 5mg is a significant difference. Milligram-accurate scale is non-negotiable.",
+        doses:[
+          {label:"Threshold", range:[2,5],   desc:"Subtle effects. Tactile enhancement.", safety:"low"},
+          {label:"Light",     range:[5,15],  desc:"Mild euphoria. Sensory enhancement. Good entry point.", safety:"low"},
+          {label:"Common",    range:[15,25], desc:"Full psychedelic. Sensual, visual, energetic.", safety:"medium"},
+          {label:"Strong",    range:[25,50], desc:"Intense. Challenging. Not for beginners.", safety:"high"},
+        ],
+        unit:"mg",
+      },
+      {
+        id:"insufflated", label:"Insufflated (Snorted)", icon:"👃",
+        bio:"~50%", onset:"5–15 min", peak:"45–90 min", duration:"3–4 hrs",
+        roaNote:"Significantly more intense onset than oral. The pain from insufflating 2C-B is well-documented — described as extremely unpleasant burning. Use ~60% of your oral dose. Faster and shorter than oral.",
+        adjustment:"Use approximately 60% of your oral dose — but expect significantly more intense onset",
+        doses:[
+          {label:"Light",  range:[5,10],  desc:"Fast, intense onset. Mild effects overall.", safety:"low"},
+          {label:"Common", range:[10,18], desc:"Full effects. Very rapid onset — prepare before dosing.", safety:"medium"},
+          {label:"Strong", range:[18,25], desc:"Intense. The fast onset at this level can be overwhelming.", safety:"high"},
+        ],
+        unit:"mg",
+        caution:"Insufflating 2C-B is described as extremely painful. Not recommended for most users.",
+      },
+    ],
+    notes:"Onset 45–75 min oral. Duration 4–6 hrs. Extremely dose-sensitive. A precision milligram scale (±0.001g) is mandatory.",
+    warning:"Dangerous with MAOIs. Requires precise milligram scale. Marquis + Mecke reagent test.",
+    redoseAllowed:false, redoseNote:"Extremely dose-sensitive. Even small redoses can drastically amplify the experience.",
+  },
+  {
+    id:"2ce", name:"2C-E", aka:"Eternity",
+    color:"#AB47BC", bg:"#F3E5F5", featured:false, group:"phenethylamines",
+    searchTerms:["2c-e","2ce","eternity","phenethylamine","2c family","2c-e"],
+    roas:[{
+      id:"oral", label:"Oral", icon:"💊",
+      bio:"~90%", onset:"60–120 min", peak:"3–5 hrs", duration:"6–10 hrs",
+      roaNote:"Slow onset — do not redose. More analytical and mentally demanding than 2C-B. Significant anxiety and body load at higher doses.",
+      doses:[
+        {label:"Threshold", range:[5,8],   desc:"Subtle effects.", safety:"low"},
+        {label:"Light",     range:[8,12],  desc:"Mild psychedelic with stimulant character.", safety:"low"},
+        {label:"Common",    range:[12,20], desc:"Full psychedelic. More analytical than 2C-B.", safety:"medium"},
+        {label:"Strong",    range:[20,30], desc:"Intense. Challenging. High anxiety risk.", safety:"high"},
+      ],
+      unit:"mg",
+    }],
+    notes:"Onset 60–120 min. Duration 6–10 hrs. More intense and analytical than 2C-B. Significant anxiety at higher doses.",
+    warning:"Deaths documented at high doses. Extremely dose-sensitive — milligram scale mandatory. Do not combine with stimulants or MAOIs.",
+    redoseAllowed:false, redoseNote:"Do not redose. Slow onset — wait the full 2 hours before concluding it hasn't worked.",
+  },
+  {
+    id:"doc", name:"DOC", aka:"2,5-Dimethoxy-4-chloroamphetamine",
+    color:"#5C6BC0", bg:"#E8EAF6", featured:false, group:"phenethylamines",
+    searchTerms:["doc","do-c","amphetamine psychedelic","dox","doc-c"],
+    roas:[{
+      id:"oral", label:"Oral", icon:"💊",
+      bio:"~80%", onset:"60–180 min", peak:"4–8 hrs", duration:"16–30 hrs",
+      roaNote:"Often mis-sold as LSD on blotter. Ehrlich reagent will NOT react — use Marquis. Extremely long duration. Do not dose if you have obligations in the next 30+ hours.",
+      doses:[
+        {label:"Threshold", range:[0.5,1.0], desc:"Subtle stimulant and psychedelic effects.", safety:"low"},
+        {label:"Light",     range:[1.0,2.0], desc:"Mild psychedelic with amphetamine character.", safety:"medium"},
+        {label:"Common",    range:[2.0,3.0], desc:"Full psychedelic. Very long duration.", safety:"high"},
+        {label:"Strong",    range:[3.0,5.0], desc:"Extremely demanding. 20–30 hr duration.", safety:"high"},
+      ],
+      unit:"mg",
+    }],
+    notes:"Onset 60–180 min. Duration 16–30 hrs. Clear the next day AND the day after.",
+    warning:"Often sold as LSD. Ehrlich does NOT detect DOC. Cardiovascular stimulant effects. Extremely long duration.",
+    redoseAllowed:false, redoseNote:"Duration is already 16–30 hrs. Do not redose.",
+  },
+
+  // ════════════════════════════════════════════════════════════
+  // GROUP: DISSOCIATIVES
+  // ════════════════════════════════════════════════════════════
+  {
+    id:"ketamine", name:"Ketamine", aka:"Special K / Ket / Vitamin K",
+    color:"#F7A800", bg:"#FFFBEE", featured:true, group:"dissociatives",
+    searchTerms:["ketamine","ket","special k","vitamin k","dissociative","k-hole","ketalar"],
+    roas:[
+      {
+        id:"insufflated", label:"Insufflated (Snorted)", icon:"👃",
+        bio:"~45–50%", onset:"5–15 min", peak:"15–30 min", duration:"45–75 min",
+        roaNote:"Most common recreational route. Most controllable — easy to gauge effects before taking more. 'Bumps' of 25–50mg commonly used. A solid recreational dose is ~0.5–1.0mg/lb body weight (Erowid). K-hole territory begins around 100mg+ for most people.",
+        doses:[
+          {label:"Threshold", range:[15,30],   desc:"Mild dissociation, music enhancement, slight motor impairment.", safety:"low"},
+          {label:"Light",     range:[30,75],   desc:"Noticeable dissociation. Euphoria. Music greatly enhanced.", safety:"low"},
+          {label:"Common",    range:[75,150],  desc:"Strong dissociation. Psychedelic-like effects. Immobile.", safety:"medium"},
+          {label:"K-hole",    range:[100,200], desc:"Full dissociative state. Complete loss of motor control and identity.", safety:"high"},
+        ],
+        unit:"mg",
+      },
+      {
+        id:"oral", label:"Oral", icon:"💊",
+        bio:"~17%", onset:"15–30 min", peak:"60–90 min", duration:"90 min–3 hrs",
+        roaNote:"Very poor bioavailability — only ~17% reaches bloodstream. Requires 2.5–3× the intranasal dose. Minimum ~150mg for any meaningful psychedelic effect (Erowid). Longer duration than insufflated. Nausea common. Effects feel different — more gradual, longer peak.",
+        doses:[
+          {label:"Light",  range:[150,200], desc:"Mild dissociation. Often disappointing given the high dose required.", safety:"low"},
+          {label:"Common", range:[200,300], desc:"Moderate dissociation. Long gradual experience.", safety:"medium"},
+          {label:"Strong", range:[300,400], desc:"Strong dissociation. Very high dose required for this effect.", safety:"high"},
+        ],
+        unit:"mg",
+        caution:"Poor bioavailability means very high doses are needed. Higher risk of nausea and disorientation. Grapefruit juice increases absorption — use carefully.",
+      },
+      {
+        id:"rectal", label:"Rectal (Plugging)", icon:"💉",
+        bio:"~25–30%", onset:"5–10 min", peak:"20–45 min", duration:"60–90 min",
+        roaNote:"Between intranasal and oral in terms of dose required. Less nausea than oral. Faster onset than oral. Use ~1.5–2× your intranasal dose. Less common route but used for those who cannot or prefer not to insufflate.",
+        adjustment:"Use approximately 1.5–2× your intranasal dose",
+        doses:[
+          {label:"Light",  range:[60,120],  desc:"Mild dissociation. Smooth onset.", safety:"low"},
+          {label:"Common", range:[120,225], desc:"Moderate to strong dissociation.", safety:"medium"},
+          {label:"K-hole", range:[200,350], desc:"Full dissociative state territory.", safety:"high"},
+        ],
+        unit:"mg",
+      },
+      {
+        id:"im", label:"IM Injection", icon:"💉",
+        bio:"~93%", onset:"1–5 min", peak:"5–20 min", duration:"30–60 min",
+        roaNote:"Near-complete bioavailability. Effects are dramatically stronger mg-for-mg — roughly half the intranasal dose achieves the same effect. Medical/clinical setting strongly recommended. Very fast onset. Not for inexperienced users.",
+        caution:"Medical setting strongly recommended. Very fast onset — effects begin before you can react. Have a sitter.",
+        doses:[
+          {label:"Light",  range:[20,50],  desc:"Mild dissociation. Fast onset.", safety:"low"},
+          {label:"Common", range:[50,100], desc:"Strong dissociation. Near-anesthetic state.", safety:"medium"},
+          {label:"K-hole", range:[75,125], desc:"Full dissociation at lower mg than other routes.", safety:"high"},
+        ],
+        unit:"mg",
+      },
+    ],
+    notes:"Bladder damage from chronic use is permanent and irreversible. High compulsive redose potential — the urge to redose is itself a warning sign.",
+    warning:"Never combine with CNS depressants (alcohol, benzos, opioids) — respiratory depression risk. Have a sober sitter for moderate+ doses.",
+    redoseAllowed:true, redoseMultiplier:0.5, redoseWindowMin:45, redoseMaxCount:1,
+    redoseNote:"Can redose at ~50% of initial after 45+ min. High compulsive redose risk — track carefully.",
+  },
+  {
+    id:"dxm", name:"DXM", aka:"Robotripping / Dextromethorphan",
+    color:"#EF5350", bg:"#FFEBEE", featured:false, group:"dissociatives",
+    searchTerms:["dxm","dextromethorphan","robotripping","robo","cough syrup","dissociative","robotrip"],
+    varieties:[
+      {id:"pure",  label:"Pure DXM powder / capsules",    mult:1.0,  note:"Preferred. Avoids dangerous co-ingredients."},
+      {id:"syrup", label:"DXM-only cough syrup",          mult:1.0,  note:"Must contain ONLY DXM — check label carefully."},
+      {id:"combo", label:"Cough syrup with other ingredients", mult:null, note:"Antihistamines, acetaminophen, guaifenesin are dangerous at high doses. Do not use."},
+    ],
+    roas:[
+      {
+        id:"oral", label:"Oral", icon:"💊",
+        bio:"~70% (oral)", onset:"30–60 min", peak:"2–4 hrs", duration:"4–6 hrs",
+        roaNote:"Four distinct 'plateaus' — each represents a qualitatively different experience. Dose is weight-based: per kg body weight. DXM has four distinct experience levels that don't blend smoothly — be intentional about which plateau you're targeting.",
+        isWeightBased:true,
+        doses:[
+          {label:"1st Plateau", range:[1.5,2.5], desc:"Mild stimulation, slight dissociation. Music enhancement. Functional.", safety:"low"},
+          {label:"2nd Plateau", range:[2.5,7.5], desc:"Strong dissociation, euphoria. Classic recreational experience.", safety:"medium"},
+          {label:"3rd Plateau", range:[7.5,15],  desc:"Heavy dissociation. Hallucinations. Difficult to function.", safety:"high"},
+          {label:"4th Plateau", range:[15,20],   desc:"Near-complete dissociation. K-hole equivalent. Very high risk.", safety:"high"},
+        ],
+        unit:"mg/kg",
+      },
+    ],
+    notes:"Onset 30–60 min. Duration 4–6 hrs at lower doses, up to 12 hrs at higher. Tolerance builds quickly. Sigma receptor effects cause unique dissociation.",
+    warning:"NEVER combine with MAOIs — potentially fatal serotonin syndrome. Dangerous with SSRIs. Use DXM-only products. Acetaminophen at high doses causes liver failure.",
+    redoseAllowed:false, redoseNote:"DXM plateaus are distinct — redosing risks jumping plateaus unpredictably.",
+  },
+  {
+    id:"nitrous", name:"Nitrous Oxide", aka:"Laughing Gas / Whippets / NOS",
+    color:"#78909C", bg:"#ECEFF1", featured:false, group:"dissociatives",
+    searchTerms:["nitrous","nitrous oxide","laughing gas","whippets","nos","n2o","balloons","nangs"],
+    roas:[{
+      id:"inhaled", label:"Inhaled (via balloon)", icon:"🎈",
+      bio:"~100% (inhaled)", onset:"Seconds", peak:"30–60 sec", duration:"1–2 min",
+      roaNote:"Always use a balloon — NEVER directly from a charger or tank (frostbite). One standard 8g cartridge fills roughly one balloon. Effects last 1–2 minutes. Often combined with psychedelics to intensify peak moments.",
+      doses:[
+        {label:"Light",    range:[1,1],  desc:"One cartridge. Brief euphoria, slight dissociation.", safety:"low"},
+        {label:"Moderate", range:[2,3],  desc:"2–3 cartridges. Fuller dissociation, music enhancement.", safety:"low"},
+        {label:"Strong",   range:[4,6],  desc:"Extended session. Risk of fainting increases.", safety:"medium"},
+        {label:"Heavy",    range:[7,12], desc:"Long sessions. B12 depletion risk significant.", safety:"high"},
+      ],
+      unit:"cartridges (8g standard)",
+    }],
+    notes:"Duration 1–2 min per balloon. B12 depletion with chronic use causes permanent nerve damage (subacute combined degeneration).",
+    warning:"Never use directly from tank — frostbite to lungs and lips. Always use a balloon. Do not use standing — fainting risk. Never in an enclosed space — asphyxiation risk.",
+    redoseAllowed:true, redoseMultiplier:1.0, redoseWindowMin:2, redoseMaxCount:20,
+    redoseNote:"Can redose but frequency dramatically increases B12 depletion risk.",
+  },
+
+  // ════════════════════════════════════════════════════════════
+  // GROUP: CANNABIS
+  // ════════════════════════════════════════════════════════════
+  {
+    id:"cannabis", name:"Cannabis Edibles", aka:"Edibles / THC",
+    color:"#66BB6A", bg:"#F1FAF1", featured:true, group:"cannabis",
+    searchTerms:["cannabis","weed","thc","edibles","marijuana","gummies","pot","herb","mary jane","bud"],
+    varieties:[
+      {id:"commercial",   label:"Legal dispensary product (labeled)", mult:1.0,  note:"Reliable labeled dose. Baseline."},
+      {id:"homemade",     label:"Homemade / infused food",            mult:null, note:"Potency completely unknown. Cannot calculate — a brownie can be 5mg or 500mg."},
+      {id:"distillate",   label:"Pure distillate / RSO (oral)",       mult:1.0,  note:"Concentrated. Measure with oral syringe."},
+      {id:"cbd_dominant", label:"High-CBD / balanced product",        mult:0.3,  note:"CBD modulates THC. Lower effective psychoactive dose."},
+    ],
+    roas:[{
+      id:"oral", label:"Oral (Edibles)", icon:"🍪",
+      bio:"~20–30% (highly variable)", onset:"30 min–2 hrs", peak:"2–4 hrs", duration:"4–8 hrs",
+      roaNote:"The #1 rule: wait a FULL 2 hours before considering a redose. The most common cause of cannabis overconsumption is redosing too early. Onset varies enormously with metabolism, food in stomach, and individual tolerance.",
+      doses:[
+        {label:"Microdose",     range:[1,2.5],   desc:"Sub-perceptual. Subtle relaxation or focus. Medical use.", safety:"low"},
+        {label:"Low",           range:[2.5,5],   desc:"Mild euphoria. Good for beginners or low tolerance.", safety:"low"},
+        {label:"Moderate",      range:[5,15],    desc:"Clear intoxication. Typical recreational dose.", safety:"low"},
+        {label:"High",          range:[15,30],   desc:"Strong. Anxiety and paranoia possible.", safety:"medium"},
+        {label:"Very High",     range:[30,50],   desc:"Intense. Not recommended for low tolerance.", safety:"medium"},
+        {label:"Overdose Range",range:[50,150],  desc:"Temporary psychosis and panic attacks possible. Not life-threatening but profoundly uncomfortable.", safety:"high"},
+      ],
+      unit:"mg THC",
+    }],
+    notes:"Onset 30 min–2 hrs. Duration 4–8 hrs. Wait FULL 2 hrs before redosing. Much stronger and longer than smoked cannabis.",
+    warning:"Most common cause of cannabis overconsumption. If too high: lie down, stay calm and hydrated, eat something sweet, remember it will pass. CBD can help reduce THC anxiety.",
+    redoseAllowed:true, redoseMultiplier:0.5, redoseWindowMin:120, redoseMaxCount:1,
+    redoseNote:"Wait a FULL 2 hours before considering a redose. 50% of initial dose only.",
+  },
+
+  // ════════════════════════════════════════════════════════════
+  // GROUP: IBOGAINE
+  // ════════════════════════════════════════════════════════════
+  {
+    id:"ibogaine", name:"Ibogaine", aka:"Iboga / Ibogaine HCl",
+    color:"#795548", bg:"#EFEBE9", featured:false, group:"ibogaine",
+    searchTerms:["ibogaine","iboga","ibogaine hcl","noribogaine","tabernanthe iboga"],
+    roas:[{
+      id:"oral", label:"Oral", icon:"💊",
+      bio:"~80%", onset:"60–120 min", peak:"4–8 hrs", duration:"24–36 hrs",
+      roaNote:"MEDICAL SUPERVISION REQUIRED. Requires full cardiac screening (ECG), liver function tests, and blood panel before use. Do not attempt without medical oversight. The flood dose protocol is used clinically for addiction treatment.",
+      caution:"CARDIAC RISK. Medical supervision and pre-screening are not optional.",
+      doses:[
+        {label:"Test dose",    range:[1,3],   desc:"Initial test dose given 24 hrs before flood dose to check for adverse reactions.", safety:"medium"},
+        {label:"Low flood",    range:[10,15], desc:"mg/kg body weight. Introductory flood dose.", safety:"high"},
+        {label:"Full flood",   range:[15,20], desc:"mg/kg body weight. Standard treatment dose. 24–36 hr duration.", safety:"high"},
+      ],
+      unit:"mg/kg",
+      isWeightBased:true,
+    }],
+    notes:"Duration 24–36 hrs. Not a recreational substance. Used clinically for addiction treatment. Requires pre-screening and medical supervision.",
+    warning:"CARDIAC RISK — ibogaine has caused deaths from arrhythmia. NEVER without cardiac screening and medical supervision. Contraindicated with virtually all psychiatric medications.",
+    redoseAllowed:false, redoseNote:"NEVER redose ibogaine. Duration is already 24–36 hrs.",
+  },
+
+  // ════════════════════════════════════════════════════════════
+  // GROUP: SALVIA
+  // ════════════════════════════════════════════════════════════
+  {
+    id:"salvia", name:"Salvia Divinorum", aka:"Salvia / Sage of the Diviners",
+    color:"#27AE60", bg:"#E9F7EF", featured:false, group:"salvia",
+    searchTerms:["salvia","salvia divinorum","sage","diviner's sage","salvinorin","ska pastora"],
+    roas:[{
+      id:"smoked", label:"Smoked / Vaped", icon:"💨",
+      bio:"~25–50%", onset:"Seconds", peak:"1–5 min", duration:"5–20 min",
+      roaNote:"Extract strength is the key variable, not grams. 5× means 5× concentrated vs plain leaf. Start extremely low with any extract. The experience is short but can be more disorienting than almost anything else.",
+      doses:[
+        {label:"Plain leaf — Light",  range:[0.5,1.0],  desc:"Subtle shift. Mild perceptual change.", safety:"low"},
+        {label:"Plain leaf — Common", range:[1.0,3.0],  desc:"Moderate effects. Short but intense.", safety:"medium"},
+        {label:"5× extract — Light",  range:[0.05,0.1], desc:"Start very small. Effects may be strong.", safety:"medium"},
+        {label:"5× extract — Common", range:[0.1,0.2],  desc:"Strong dissociation. Complete break from reality possible.", safety:"high"},
+        {label:"10× extract",         range:[0.02,0.05],desc:"Extreme. Very small amounts required.", safety:"high"},
+      ],
+      unit:"g",
+    }],
+    notes:"Onset in seconds. Duration 5–20 min. Profoundly disorienting despite brief duration.",
+    warning:"Users have injured themselves during experiences. ALWAYS have a sober sitter. Do not stand during the experience. Legal in many places but extremely intense.",
+    redoseAllowed:false, redoseNote:"Effects are too disorienting to safely redose.",
+  },
+
+  // ════════════════════════════════════════════════════════════
+  // GROUP: GHB
+  // ════════════════════════════════════════════════════════════
+  {
+    id:"ghb", name:"GHB / GBL", aka:"G / Liquid Ecstasy / Fantasy",
+    color:"#F06292", bg:"#FCE4EC", featured:false, group:"ghb",
+    searchTerms:["ghb","gbl","g","liquid ecstasy","fantasy","gamma","gina","grievous bodily harm","gammahydroxybutyrate"],
+    roas:[{
+      id:"oral", label:"Oral", icon:"💊",
+      bio:"~90–100%", onset:"15–30 min", peak:"45–90 min", duration:"1.5–3 hrs",
+      roaNote:"Concentration MUST be known. Most solutions are 1g/ml but vary widely. The difference between a recreational dose and an overdose is often just 0.5–1ml. NEVER combine with alcohol — dramatically increases overdose risk. GBL is ~30% more potent by volume than GHB.",
+      doses:[
+        {label:"Threshold", range:[0.5,1.0], desc:"Mild relaxation, slight euphoria.", safety:"low"},
+        {label:"Light",     range:[1.0,1.5], desc:"Relaxation, euphoria, reduced inhibition.", safety:"low"},
+        {label:"Common",    range:[1.5,2.5], desc:"Strong euphoria. Sedation begins.", safety:"medium"},
+        {label:"High",      range:[2.5,3.5], desc:"Heavy sedation. Overdose risk begins here.", safety:"high"},
+        {label:"Overdose",  range:[3.5,5.0], desc:"Unconsciousness, respiratory depression. Medical emergency.", safety:"high"},
+      ],
+      unit:"ml (of known concentration solution)",
+      caution:"NARROW THERAPEUTIC WINDOW. 0.5ml can be the difference between recreation and emergency.",
+    }],
+    notes:"Onset 15–30 min. Duration 1.5–3 hrs. Narrow therapeutic window.",
+    warning:"NEVER combine with alcohol — dramatically increases overdose risk. GHB is odorless and tasteless — used as a date rape drug. If someone is unconscious from GHB: recovery position, call 911.",
+    redoseAllowed:false, redoseNote:"NEVER redose GHB. Narrow therapeutic window makes redosing the primary cause of GHB overdose deaths.",
+  },
+
+  // ════════════════════════════════════════════════════════════
+  // GROUP: NOVEL TRYPTAMINES
+  // ════════════════════════════════════════════════════════════
+  {
+    id:"4_ho_met", name:"4-HO-MET", aka:"Metocin / Colour",
+    color:"#7E57C2", bg:"#EDE7F6", featured:false, group:"tryptamines",
+    searchTerms:["4-ho-met","4homet","metocin","colour","tryptamine","psilocybin-like","4 ho met"],
+    roas:[{
+      id:"oral", label:"Oral", icon:"💊",
+      bio:"~80%", onset:"30–60 min", peak:"2–3 hrs", duration:"4–6 hrs",
+      roaNote:"Metabolizes similarly to psilocin. More colorful and visual than psilocybin. Less introspective. Generally gentler.",
+      doses:[
+        {label:"Light",  range:[5,15],  desc:"Mild psychedelic, colorful visuals.", safety:"low"},
+        {label:"Common", range:[15,25], desc:"Full experience. More visual than psilocybin.", safety:"medium"},
+        {label:"Strong", range:[25,40], desc:"Intense. Overwhelming visuals.", safety:"high"},
+      ],
+      unit:"mg",
+    }],
+    notes:"Onset 30–60 min. Duration 4–6 hrs. More colorful, less introspective than psilocybin.",
+    warning:"Research chemical. Limited safety data. Avoid with MAOIs and lithium.",
+    redoseAllowed:false, redoseNote:"Tolerance builds rapidly.",
+  },
+
+  // ════════════════════════════════════════════════════════════
+  // NO SAFE DOSE
+  // ════════════════════════════════════════════════════════════
+  {
+    id:"nbome", name:"NBOMe Series", aka:"25I / 25B / 25C / N-Bomb",
+    color:"#B71C1C", bg:"#FFEBEE", featured:false, noSafeDose:true, group:"no_safe",
+    searchTerms:["nbome","25i","25i-nbome","n-bomb","smiles","25b","25c","251","nbomes"],
+    noSafeDoseMessage:"NBOMe compounds have no established safe dose. Multiple deaths have been documented at doses that would be recreational for LSD. These are frequently sold as LSD on blotter — they are NOT LSD. The test: place a tab under your tongue. LSD is tasteless. NBOMe compounds cause immediate and intense numbness and bitter chemical taste.",
+    noSafeDoseSteps:["Use Ehrlich reagent on any blotter — NBOMe will NOT react (LSD turns purple). This test is mandatory.","If a tab causes immediate intense numbness and bitter taste under the tongue — spit it out immediately","If someone has taken NBOMe and shows signs of seizure, hypertension, or cardiac distress: call 911 immediately","Be honest with medical personnel — Good Samaritan laws protect you in most U.S. states"],
+  },
+  {
+    id:"methamphetamine", name:"Methamphetamine", aka:"Meth / Crystal / Tina / Ice",
+    color:"#B71C1C", bg:"#FFEBEE", featured:false, noSafeDose:true, group:"no_safe",
+    searchTerms:["methamphetamine","meth","crystal meth","tina","ice","crystal","crank","speed","tweak"],
+    noSafeDoseMessage:"There is no established safe recreational dose of methamphetamine. Neurotoxic damage to dopamine and serotonin systems occurs even with limited use. The risk of addiction from first use is significant. Street meth is increasingly contaminated with fentanyl and other adulterants.",
+    noSafeDoseSteps:["If you are using meth and want to stop — SAMHSA helpline: 1-800-662-4357 (free, confidential, 24/7)","Fentanyl test strips are critical — meth is increasingly contaminated: dancesafe.org","If someone is experiencing meth psychosis or cardiac symptoms: call 911"],
+  },
+  {
+    id:"heroin", name:"Heroin / Opioids", aka:"H / Smack / Dope / Fentanyl",
+    color:"#B71C1C", bg:"#FFEBEE", featured:false, noSafeDose:true, group:"no_safe",
+    searchTerms:["heroin","opioids","opiates","h","smack","dope","horse","fentanyl","morphine","oxy","oxycodone","illicit opioids"],
+    noSafeDoseMessage:"There is no safe recreational dose of heroin or illicit opioids in 2025. The illicit supply is almost universally contaminated with fentanyl and increasingly carfentanil — a dose that didn't kill you yesterday may kill you today if it comes from a different batch. Fentanyl test strips are not enough — naloxone is essential.",
+    noSafeDoseSteps:["Never use alone — Never Use Alone hotline: 1-800-484-3731 (they stay on the phone and call 911 if you stop responding)","Always have naloxone (Narcan) — available without prescription at most pharmacies","Always use fentanyl test strips — free from harm reduction organizations","SAMHSA helpline: 1-800-662-4357","In an overdose: call 911, administer naloxone, rescue breathing — Good Samaritan laws protect callers in most U.S. states"],
+  },
+  {
+    id:"pcp", name:"PCP", aka:"Angel Dust / Phencyclidine",
+    color:"#B71C1C", bg:"#FFEBEE", featured:false, noSafeDose:true, group:"no_safe",
+    searchTerms:["pcp","angel dust","phencyclidine","sherm","wet","embalming fluid"],
+    noSafeDoseMessage:"PCP has an extremely narrow and unpredictable therapeutic window. The difference between a mild dissociative dose and a dangerous psychotic episode is very small and varies enormously between individuals. There is no reliable way to dose PCP safely in a recreational context.",
+    noSafeDoseSteps:["If someone is in PCP psychosis — calm environment, quiet voice, no sudden movements","Do not restrain someone in PCP psychosis — can cause excited delirium and cardiac arrest","Call 911 if they are a danger to themselves or others — be honest about what was taken"],
+  },
+  {
+    id:"bromo_dragonfly", name:"Bromo-DragonFLY", aka:"BDF / B-Fly",
+    color:"#B71C1C", bg:"#FFEBEE", featured:false, noSafeDose:true, group:"no_safe",
+    searchTerms:["bromo-dragonfly","bdf","b-fly","dragonfly","bromodragonfly"],
+    noSafeDoseMessage:"Bromo-DragonFLY is one of the most dangerous psychedelics ever documented. It has caused multiple deaths and permanent injuries including amputations from vasoconstriction. Duration can exceed 2–3 DAYS. It has been sold as LSD and 2C-B. There is no safe dose.",
+    noSafeDoseSteps:["If you suspect you have taken Bromo-DragonFLY, seek emergency medical care immediately — do not wait for symptoms","Symptoms: extreme cold/numbness in extremities, chest pain, severe vasoconstriction, prolonged psychosis","Call 911 — this is a medical emergency"],
+  },
+];
+
+// ─── Interactions ─────────────────────────────────────────────────────────────
+const interactions = [
+  {a:"mdma",b:"mda",         level:"danger",  title:"Double Serotonin Overload",          desc:"Both strongly serotonergic. Dramatically increases serotonin syndrome risk, neurotoxicity, and cardiovascular strain. Do not combine."},
+  {a:"mdma",b:"lsd",         level:"caution", title:"Candyflipping",                      desc:"Increased body load, heart rate, and temperature. Common combo but unpredictable. Reduce MDMA dose significantly. Stay cool and hydrated."},
+  {a:"mdma",b:"psilocybin",  level:"caution", title:"Hippyflipping",                      desc:"May intensify emotional content of mushrooms. Reduce MDMA dose. Monitor temperature."},
+  {a:"mdma",b:"cannabis",    level:"caution", title:"Increased Anxiety Risk",             desc:"Cannabis can amplify anxiety during MDMA comedown. Very low doses only."},
+  {a:"mdma",b:"ketamine",    level:"danger",  title:"Serious Cardiovascular Risk",        desc:"Both raise heart rate and blood pressure. Combined effect is dangerous, especially with physical exertion."},
+  {a:"mdma",b:"5_meo_dmt",   level:"danger",  title:"Extreme Serotonin Risk",             desc:"Stacking potent serotonergics carries serotonin syndrome risk. Potentially fatal."},
+  {a:"mdma",b:"dmt",         level:"danger",  title:"Serotonin Risk",                     desc:"Stacking serotonergic compounds. Avoid."},
+  {a:"mdma",b:"ghb",         level:"danger",  title:"Respiratory Depression Risk",        desc:"Both suppress CNS at higher doses. Combined effect can cause respiratory depression and death."},
+  {a:"mdma",b:"6apb",        level:"danger",  title:"Serotonin Overload",                 desc:"Both serotonergic empathogens. Dangerous. Do not combine."},
+  {a:"lsd",b:"psilocybin",   level:"caution", title:"Lysergic + Tryptamine Stack",        desc:"Dramatically intensifies both. Duration extends. Often overwhelming. Reduce doses significantly."},
+  {a:"lsd",b:"cannabis",     level:"caution", title:"Intensification",                    desc:"Cannabis reliably intensifies LSD, often triggering anxiety. Very low dose if at all."},
+  {a:"lsd",b:"ketamine",     level:"caution", title:"K-holing While Tripping",            desc:"Layered dissociation on psychedelic is difficult to navigate. Sitter essential."},
+  {a:"lsd",b:"dmt",          level:"caution", title:"Extreme Intensity",                  desc:"Combined is extremely intense and unpredictable."},
+  {a:"lsd",b:"5_meo_dmt",    level:"danger",  title:"Extreme Serotonin Load",             desc:"5-MeO-DMT is overwhelming alone. Combined with LSD creates extreme serotonin load."},
+  {a:"lsd",b:"doc",          level:"danger",  title:"Extremely Long Duration",            desc:"Both long-acting. Combined could result in a 24–40+ hr experience."},
+  {a:"lsd",b:"4_aco_dmt",    level:"caution", title:"Tryptamine + Lysergic Stack",        desc:"Dramatically intensifies both. Reduce doses significantly."},
+  {a:"psilocybin",b:"cannabis",  level:"caution", title:"Can Intensify or Destabilize",  desc:"Cannabis can send a mushroom trip in an unpredictable direction."},
+  {a:"psilocybin",b:"ketamine",  level:"caution", title:"Dissociation on Psychedelics",  desc:"Disorienting. Sitter essential."},
+  {a:"psilocybin",b:"dmt",       level:"caution", title:"Extreme Tryptamine Load",       desc:"Both serotonergic. Combined intensity is extreme."},
+  {a:"psilocybin",b:"4_aco_dmt", level:"caution", title:"Double Tryptamine",             desc:"4-AcO-DMT converts to psilocin — essentially stacking psilocin on psilocybin."},
+  {a:"psilocybin",b:"5_meo_dmt", level:"danger",  title:"Extreme Serotonin + Intensity", desc:"5-MeO-DMT is overwhelming alone. Adding psilocybin is extremely dangerous."},
+  {a:"ketamine",b:"cannabis",    level:"caution", title:"Increased Dissociation",        desc:"Cannabis intensifies ketamine dissociation."},
+  {a:"ketamine",b:"ghb",         level:"danger",  title:"CNS Depression",                desc:"Both depress CNS. Respiratory depression and unconsciousness risk."},
+  {a:"ketamine",b:"nitrous",     level:"caution", title:"Extreme Dissociation",          desc:"Both dissociatives. Combined can cause frightening loss of reality."},
+  {a:"ketamine",b:"dxm",         level:"danger",  title:"Dissociative Stack",            desc:"Both NMDA antagonists. Combined is unpredictable and potentially dangerous."},
+  {a:"2cb",b:"mdma",             level:"caution", title:"Pink Champagne",                desc:"Increased cardiovascular and serotonin load. Reduce both doses."},
+  {a:"2cb",b:"lsd",              level:"caution", title:"Phenethylamine + Lysergic",     desc:"Intense and prolonged. Reduce both significantly."},
+  {a:"2cb",b:"cannabis",         level:"caution", title:"Amplification",                 desc:"Cannabis can dramatically intensify 2C-B visuals and anxiety."},
+  {a:"2cb",b:"2ce",              level:"caution", title:"Phenethylamine Stacking",       desc:"Both phenethylamines. Unpredictable. High anxiety risk."},
+  {a:"ghb",b:"cannabis",         level:"caution", title:"Increased Sedation",            desc:"Cannabis increases GHB sedation. Higher unconsciousness risk."},
+  {a:"dmt",b:"5_meo_dmt",        level:"danger",  title:"Extreme Serotonin + Intensity", desc:"Both extremely potent serotonergics. Do not combine."},
+  {a:"dxm",b:"mdma",             level:"danger",  title:"Serotonin Syndrome Risk",       desc:"DXM inhibits serotonin reuptake. Combined with MDMA significantly increases serotonin syndrome risk."},
+  {a:"dxm",b:"cannabis",         level:"caution", title:"Intensification",               desc:"Cannabis intensifies DXM dissociation significantly."},
+  {a:"nitrous",b:"cannabis",     level:"caution", title:"Intensification",               desc:"Cannabis intensifies nitrous. Very brief but overwhelming."},
+  {a:"salvia",b:"cannabis",      level:"caution", title:"Unpredictable Intensification", desc:"Cannabis can extend and intensify salvia unpredictably."},
+  {a:"mescaline",b:"lsd",        level:"caution", title:"Phenethylamine + Lysergic",     desc:"Extended intense experience. Long duration overlap."},
+  {a:"mescaline",b:"psilocybin", level:"caution", title:"Psychedelic Stacking",          desc:"Mescaline alone is 10–12 hrs. Long duration overlap."},
+  {a:"6apb",b:"mdma",            level:"danger",  title:"Serotonin Overload",            desc:"Both empathogens. Dangerous combined serotonin load."},
+];
+
+const iColors = {
+  danger:  {bg:"#FFEBEE", border:"#EF9A9A", text:"#B71C1C", icon:"🚫", label:"Dangerous"},
+  caution: {bg:"#FFF8E1", border:"#FFE082", text:"#E65100", icon:"⚠️", label:"Use Caution"},
+};
+
+// ─── Disclaimer Component ─────────────────────────────────────────────────────
+function Disclaimer() {
+  return (
+    <div style={{marginTop:14}}>
+      {/* Donation strip */}
+      <div style={{background:"#1A1A2E",borderRadius:"12px 12px 0 0",padding:"14px 18px",borderBottom:"1px solid rgba(255,255,255,0.06)",display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:10}}>
+        <div style={{fontSize:12,color:"#888",lineHeight:1.5,flex:1,minWidth:200}}>
+          <span style={{color:"#CCC",fontWeight:600}}>This tool is free and always will be.</span>{" "}
+          If it helped you or someone you care about, consider supporting it.
+        </div>
+        <div style={{display:"flex",gap:8,flexShrink:0,flexWrap:"wrap"}}>
+          <a href="https://buymeacoffee.com/psycalc" target="_blank" rel="noopener noreferrer"
+            style={{display:"inline-flex",alignItems:"center",gap:6,background:"#FFDD00",color:"#1A1A2E",textDecoration:"none",padding:"8px 14px",borderRadius:8,fontSize:12,fontWeight:700,fontFamily:"'DM Sans',sans-serif",whiteSpace:"nowrap"}}>
+            ☕ Buy Me a Coffee
+          </a>
+          <a href="https://venmo.com/u/ben-horton-1" target="_blank" rel="noopener noreferrer"
+            style={{display:"inline-flex",alignItems:"center",gap:6,background:"#3D95CE",color:"white",textDecoration:"none",padding:"8px 14px",borderRadius:8,fontSize:12,fontWeight:700,fontFamily:"'DM Sans',sans-serif",whiteSpace:"nowrap"}}>
+            💙 Venmo
+          </a>
+        </div>
+      </div>
+      {/* Disclaimer */}
+      <div style={{background:"#111827",borderRadius:"0 0 12px 12px",padding:"12px 18px",fontSize:11,lineHeight:1.8,color:"#555"}}>
+        <div style={{color:"#FF6B6B",fontFamily:"'DM Mono',monospace",fontSize:10,letterSpacing:2,textTransform:"uppercase",marginBottom:5}}>
+          ⚠ Estimation Only — Not Medical Advice
+        </div>
+        <div style={{color:"#555",marginBottom:5}}>
+          These are <strong style={{color:"#777"}}>reference ranges only</strong>. Individual response varies enormously based on genetics, tolerance, body chemistry, medications, and mental health. The creator accepts <strong style={{color:"#777"}}>no liability</strong> for any harm. Many substances are controlled or illegal — know your laws.
+        </div>
+        <div style={{color:"#3D3D3D",fontSize:10.5}}>
+          <strong style={{color:"#7B61FF"}}>Sources:</strong> Erowid · PsychonautWiki · DanceSafe · MAPS clinical data · TripSit &nbsp;|&nbsp; <strong style={{color:"#7B61FF"}}>Emergency:</strong> 911 — Good Samaritan laws protect callers in most U.S. states
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Main App ─────────────────────────────────────────────────────────────────
+function App() {
+  const [tab, setTab] = useState("Calculator");
+  const [accepted, setAccepted] = useState(false);
+  const [weightVal, setWeightVal] = useState("");
+  const [weightUnit, setWeightUnit] = useState("lbs");
+  const [selectedSub, setSelectedSub] = useState(null);
+  const [selectedVariety, setSelectedVariety] = useState(null);
+  const [selectedRoa, setSelectedRoa] = useState(null);
+  const [search, setSearch] = useState("");
+  const [subA, setSubA] = useState(null);
+  const [subB, setSubB] = useState(null);
+  const [intSearch, setIntSearch] = useState("");
+  const [sessions, setSessions] = useState([]);
+  const [activeIdx, setActiveIdx] = useState(null);
+  const [storageReady, setStorageReady] = useState(false);
+  const [, setTick] = useState(0);
+  const [newSubId, setNewSubId] = useState("");
+  const [newDoseAmt, setNewDoseAmt] = useState("");
+  const [newDoseUnit, setNewDoseUnit] = useState("");
+  const [newNote, setNewNote] = useState("");
+  const [showNewSesh, setShowNewSesh] = useState(false);
+  const [newSeshName, setNewSeshName] = useState("");
+  const searchRef = useRef(null);
+
+  useEffect(() => { const id = setInterval(()=>setTick(t=>t+1),1000); return ()=>clearInterval(id); },[]);
+  useEffect(()=>{
+    (async()=>{
+      try{const r={ value: localStorage.getItem("psychonaut_v2") };if(r?.value){const p=JSON.parse(r.value);if(Array.isArray(p.sessions))setSessions(p.sessions);if(typeof p.activeIdx==="number")setActiveIdx(p.activeIdx);}}catch(e){}
+      finally{setStorageReady(true);}
+    })();
+  },[]);
+  useEffect(()=>{
+    if(!storageReady)return;
+    (async()=>{try{localStorage.setItem("psychonaut_v2", JSON.stringify({sessions, activeIdx}));}catch(e){console.error(e);}})();
+  },[sessions,activeIdx,storageReady]);
+
+  const now = Date.now();
+  const weightKg = weightUnit==="lbs" ? parseFloat(weightVal)/2.2046 : parseFloat(weightVal);
+  const validWeight = !isNaN(weightKg) && weightKg>20 && weightKg<300;
+
+  const sub = selectedSub ? substances.find(s=>s.id===selectedSub) : null;
+  const variety = sub?.varieties && selectedVariety ? sub.varieties.find(v=>v.id===selectedVariety) : null;
+  const roa = sub ? (sub.roas.find(r=>r.id===selectedRoa) || (sub.roas.length===1 ? sub.roas[0] : null)) : null;
+
+  // Auto-select ROA if only one
+  useEffect(()=>{
+    if(sub && sub.roas.length===1) setSelectedRoa(sub.roas[0].id);
+    else if(sub) setSelectedRoa(null);
+  },[selectedSub]);
+
+  const sq = search.toLowerCase().trim();
+  const featuredSubs = substances.filter(s=>s.featured && !s.noSafeDose);
+  const searchResults = sq.length>1 ? substances.filter(s=>
+    s.searchTerms?.some(t=>t.includes(sq)) ||
+    s.name.toLowerCase().includes(sq) ||
+    s.aka?.toLowerCase().includes(sq)
+  ) : [];
+
+  // Dose calculation
+  const calcDose = (dose, roa) => {
+    if(roa.isWeightBased) {
+      if(!validWeight) return null;
+      return [Math.round(dose.range[0]*weightKg*10)/10, Math.round(dose.range[1]*weightKg*10)/10];
+    }
+    if(roa.isGrams) {
+      if(!variety || variety.mult===null) {
+        return [roundGrams(dose.range[0]), roundGrams(dose.range[1])];
+      }
+      return [roundGrams(dose.range[0]/variety.mult), roundGrams(dose.range[1]/variety.mult)];
+    }
+    // Standard mg/µg — apply variety multiplier if present (for LSD tab varieties)
+    const m = variety?.mult ?? 1.0;
+    return [Math.round(dose.range[0]*m*10)/10, Math.round(dose.range[1]*m*10)/10];
+  };
+
+  const fmtDose = (dose, roa, calc) => {
+    if(!calc) return null;
+    if(roa.isGrams) return `${fmtGrams(calc[0])}–${fmtGrams(calc[1])} g`;
+    const u = roa.unit || "mg";
+    return `${calc[0]}–${calc[1]} ${u}`;
+  };
+
+  const showPotencyWarn = variety && variety.mult !== null && variety.mult >= 2.0;
+  const showUnverifiable = variety && variety.mult === null;
+
+  const shroomEquiv = (gLo, gHi, vid) => {
+    const p = SHROOM_ALK[vid||"cubensis"];
+    if(!p) return null;
+    return {lo:Math.round(gLo*p.lo*10), hi:Math.round(gHi*p.hi*10)};
+  };
+
+  // Tracker
+  const session = activeIdx!==null ? sessions[activeIdx] : null;
+  const startSession = ()=>{
+    const name=newSeshName.trim()||`Session ${sessions.length+1}`;
+    setSessions(p=>[...p,{name,startTime:Date.now(),doses:[],ended:false}]);
+    setActiveIdx(sessions.length); setShowNewSesh(false); setNewSeshName("");
+  };
+  const addDose = ()=>{
+    if(!newSubId||!newDoseAmt)return;
+    const so=substances.find(s=>s.id===newSubId);
+    const d={id:Date.now(),substanceId:newSubId,substanceName:so?.name||newSubId,color:so?.color||"#999",amount:parseFloat(newDoseAmt),unit:newDoseUnit||"mg",note:newNote.trim(),timestamp:Date.now(),type:"initial"};
+    setSessions(p=>p.map((s,i)=>i===activeIdx?{...s,doses:[...s.doses,d]}:s));
+    setNewDoseAmt(""); setNewNote("");
+  };
+  const addRedose = (init)=>{
+    const so=substances.find(s=>s.id===init.substanceId);
+    const amt=Math.round(init.amount*(so?.redoseMultiplier||0.5)*10)/10;
+    const d={id:Date.now(),substanceId:init.substanceId,substanceName:init.substanceName,color:init.color,amount:amt,unit:init.unit,note:"Redose (auto-calculated)",timestamp:Date.now(),type:"redose"};
+    setSessions(p=>p.map((s,i)=>i===activeIdx?{...s,doses:[...s.doses,d]}:s));
+  };
+  const endSession = ()=>setSessions(p=>p.map((s,i)=>i===activeIdx?{...s,ended:true,endTime:Date.now()}:s));
+
+  const getSubSummary = (ses)=>{
+    if(!ses)return[];
+    const map={};
+    ses.doses.forEach(d=>{
+      if(!map[d.substanceId])map[d.substanceId]={substanceId:d.substanceId,substanceName:d.substanceName,color:d.color,doses:[]};
+      map[d.substanceId].doses.push(d);
+    });
+    return Object.values(map).map(entry=>{
+      const so=substances.find(s=>s.id===entry.substanceId);
+      const total=entry.doses.reduce((sum,d)=>sum+d.amount,0);
+      const first=entry.doses[0],last=entry.doses[entry.doses.length-1];
+      const redoses=entry.doses.filter(d=>d.type==="redose");
+      const elapsed=first?now-first.timestamp:0;
+      let rs=null;
+      if(so?.redoseAllowed&&first){
+        const mw=(so.redoseWindowMin||90)*60*1000;
+        rs={canRedose:elapsed>=mw,alreadyRedosed:redoses.length>=(so.redoseMaxCount||1),suggestedAmt:Math.round(first.amount*(so.redoseMultiplier||0.5)*10)/10,minWait:mw,elapsed};
+      }
+      return{...entry,so,total,first,last,elapsed,rs};
+    });
+  };
+  const summary = getSubSummary(session);
+
+  const SubCard = ({s})=>(
+    <button className={`spill ${selectedSub===s.id?"on":""}`} style={{"--c":s.color,"--bg":s.bg}}
+      onClick={()=>{setSelectedSub(selectedSub===s.id?null:s.id);setSelectedVariety(null);setSearch("");}}>
+      <div className="sdot"/><div className="sname">{s.name}</div><div className="saka">{s.aka}</div>
+    </button>
+  );
+
+  return (
+    <div style={{fontFamily:"'DM Sans','Helvetica Neue',sans-serif",minHeight:"100vh",background:"#F8F7F4"}}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap');
+        *{box-sizing:border-box;margin:0;padding:0}
+        .w{max-width:920px;margin:0 auto;padding:32px 18px 60px}
+        .hdr{text-align:center;margin-bottom:26px}
+        .app-name{font-family:'Playfair Display',serif;font-size:clamp(26px,5vw,42px);color:#1A1A2E;line-height:1.1;margin-bottom:6px}
+        .app-name em{font-style:italic;color:#7B61FF}
+        .hdr p{color:#888;font-size:13px;font-weight:300;max-width:420px;margin:0 auto;line-height:1.6}
+        .tabs{display:flex;background:white;border-radius:14px;padding:5px;margin-bottom:18px;box-shadow:0 1px 12px rgba(0,0,0,.06);border:1px solid #ECEAE6;width:fit-content;margin-left:auto;margin-right:auto;flex-wrap:wrap;justify-content:center}
+        .tab{padding:9px 18px;border:none;background:transparent;border-radius:10px;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:13px;font-weight:500;color:#AAA;transition:all .2s;white-space:nowrap}
+        .tab.on{background:#1A1A2E;color:white}
+        .panel{background:white;border-radius:16px;padding:20px 22px;margin-bottom:13px;box-shadow:0 1px 16px rgba(0,0,0,.06);border:1px solid #ECEAE6}
+        .plabel{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:#AAA;margin-bottom:11px}
+        .plabel span{color:#DDD;font-size:9px}
+        .wrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+        .winp{flex:1;min-width:90px;height:46px;border:2px solid #ECEAE6;border-radius:10px;padding:0 13px;font-size:19px;font-family:'DM Mono',monospace;color:#1A1A2E;outline:none;transition:border-color .2s;background:#FAFAF8}
+        .winp:focus{border-color:#7B61FF;background:white}
+        .utog{display:flex;background:#F0EEF8;border-radius:10px;padding:4px}
+        .ubtn{padding:8px 14px;border:none;background:transparent;border-radius:7px;cursor:pointer;font-family:'DM Mono',monospace;font-size:12px;color:#888;transition:all .2s}
+        .ubtn.on{background:white;color:#7B61FF;box-shadow:0 1px 6px rgba(0,0,0,.1)}
+        .whint{margin-top:7px;font-size:11px;color:#AAA}
+        .whint.ok{color:#4CAF50}
+        .swrap{position:relative;margin-bottom:13px}
+        .sinp{width:100%;height:42px;border:2px solid #ECEAE6;border-radius:11px;padding:0 13px 0 38px;font-size:13px;font-family:'DM Sans',sans-serif;color:#1A1A2E;outline:none;transition:border-color .2s;background:white}
+        .sinp:focus{border-color:#7B61FF}
+        .sicon{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#CCC;font-size:15px;pointer-events:none}
+        .sclear{position:absolute;right:11px;top:50%;transform:translateY(-50%);background:none;border:none;color:#CCC;cursor:pointer;font-size:17px;padding:0}
+        .sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:7px}
+        .spill{background:white;border:2px solid #ECEAE6;border-radius:10px;padding:10px 12px;cursor:pointer;transition:all .18s;text-align:left;width:100%}
+        .spill:hover{transform:translateY(-1px);box-shadow:0 3px 10px rgba(0,0,0,.08)}
+        .spill.on{border-color:var(--c);background:var(--bg)}
+        .sdot{width:6px;height:6px;border-radius:50%;background:var(--c);margin-bottom:5px}
+        .sname{font-size:11px;font-weight:600;color:#1A1A2E;line-height:1.3}
+        .saka{font-size:10px;color:#BBB;font-family:'DM Mono',monospace;margin-top:1px}
+        .ssl{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:#AAA;margin-bottom:7px;margin-top:12px}
+        .no-safe-pill{background:#1A1A2E;border:2px solid #C62828;border-radius:10px;padding:10px 12px;cursor:pointer;text-align:left;width:100%;transition:all .18s}
+        .no-safe-pill:hover{border-color:#FF5252}
+        .no-safe-name{font-size:11px;font-weight:600;color:#FF6B6B}
+        .no-safe-aka{font-size:10px;color:#666;font-family:'DM Mono',monospace;margin-top:1px}
+        .vgrid{display:flex;flex-direction:column;gap:6px}
+        .vrow{display:flex;align-items:flex-start;gap:9px;padding:9px 11px;border:2px solid #ECEAE6;border-radius:9px;cursor:pointer;transition:all .15s;background:white;text-align:left;width:100%}
+        .vrow:hover{border-color:#CCC}
+        .vrow.on{border-color:var(--c);background:var(--bg)}
+        .vradio{width:13px;height:13px;border-radius:50%;border:2px solid #CCC;flex-shrink:0;margin-top:2px;display:flex;align-items:center;justify-content:center}
+        .vrow.on .vradio{border-color:var(--c);background:var(--c)}
+        .vinner{width:5px;height:5px;border-radius:50%;background:white}
+        .vlabel{font-size:12px;font-weight:600;color:#1A1A2E}
+        .vmult{font-family:'DM Mono',monospace;font-size:10px;margin-left:6px}
+        .vnote{font-size:11px;color:#888;margin-top:2px;line-height:1.4}
+        .vbad{font-size:10px;color:#C62828;font-family:'DM Mono',monospace;margin-top:2px}
+
+        /* ROA selector */
+        .roa-grid{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:2px}
+        .roa-btn{display:flex;align-items:center;gap:6px;padding:9px 14px;border:2px solid #ECEAE6;border-radius:10px;cursor:pointer;background:white;transition:all .15s;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:500;color:#777}
+        .roa-btn:hover{border-color:#CCC;color:#444}
+        .roa-btn.on{border-color:var(--c);background:var(--bg);color:#1A1A2E;font-weight:600}
+        .roa-icon{font-size:15px}
+        .roa-info{background:#F8F7F4;border-radius:9px;padding:11px 14px;margin-top:10px;font-size:12px;line-height:1.6;color:#555;border-left:3px solid var(--c)}
+        .roa-info-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+        .roa-chip{background:white;border:1px solid #ECEAE6;border-radius:6px;padding:3px 9px;font-family:'DM Mono',monospace;font-size:10px;color:#777}
+        .roa-chip strong{color:#444}
+        .roa-adj{background:#FFF3CD;border:1px solid #FFE082;border-radius:7px;padding:7px 11px;margin-top:8px;font-size:11px;color:#7A5800;line-height:1.5}
+        .roa-caution{background:#FFEBEE;border:1px solid #FFCDD2;border-radius:7px;padding:7px 11px;margin-top:8px;font-size:11px;color:#C62828;line-height:1.5}
+
+        /* Results */
+        .pwarn{border-radius:9px;padding:10px 13px;margin-bottom:10px;font-size:12px;line-height:1.5}
+        .pwarn strong{display:block;margin-bottom:2px}
+        .rcard{background:white;border-radius:13px;overflow:hidden;box-shadow:0 1px 12px rgba(0,0,0,.07);border:1px solid #ECEAE6;margin-bottom:11px}
+        .rhead{padding:14px 20px;background:var(--bg);border-bottom:1px solid #ECEAE6}
+        .rtitle{font-family:'Playfair Display',serif;font-size:17px;color:#1A1A2E}
+        .rsub{font-family:'DM Mono',monospace;font-size:10px;color:#999;margin-top:2px;line-height:1.5}
+        .wzone{background:#FFF3CD;padding:8px 14px;font-size:11px;color:#7A5800;border-bottom:1px solid #FFE082;font-family:'DM Mono',monospace}
+        .drow{display:flex;align-items:flex-start;padding:12px 20px;border-bottom:1px solid #F5F3F0;gap:11px;transition:background .1s}
+        .drow:last-child{border-bottom:none}
+        .drow:hover{background:#FAFAF8}
+        .dlcol{width:180px;flex-shrink:0}
+        .dname{font-size:12px;font-weight:600;color:#1A1A2E}
+        .dsafe{display:inline-block;font-size:9px;letter-spacing:1.5px;font-family:'DM Mono',monospace;padding:2px 6px;border-radius:4px;margin-top:2px}
+        .damt{font-family:'DM Mono',monospace;font-size:14px;font-weight:500;color:var(--c);width:140px;flex-shrink:0}
+        .damt.muted{color:#CCC;font-size:11px;font-style:italic;font-weight:400}
+        .dmgeq{font-family:'DM Mono',monospace;font-size:10px;color:#AAA;margin-top:2px}
+        .ddesc{font-size:12px;color:#777;flex:1;line-height:1.5}
+        .irow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+        .ibox{background:white;border-radius:10px;padding:13px 15px;border:1px solid #ECEAE6}
+        .ititle{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#AAA;margin-bottom:6px}
+        .ibox p{font-size:12px;color:#555;line-height:1.6}
+        .wbox{background:#FFF8F0;border-color:#FFD9A8}
+        .wbox p{color:#7A3800}
+
+        /* Interactions */
+        .int-grid{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-bottom:13px}
+        .int-col-label{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:#AAA;margin-bottom:7px}
+        .int-pill{background:white;border:2px solid #ECEAE6;border-radius:8px;padding:7px 11px;cursor:pointer;transition:all .15s;text-align:left;width:100%;margin-bottom:4px;display:flex;align-items:center;gap:7px}
+        .int-pill:hover{border-color:#CCC}
+        .int-pill.onA,.int-pill.onB{border-color:var(--c);background:var(--bg)}
+        .int-pill-name{font-size:11px;font-weight:600;color:#1A1A2E}
+        .int-result{border-radius:10px;padding:14px 16px;margin-top:4px}
+        .int-result-title{font-size:13px;font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:7px}
+        .int-result-desc{font-size:12px;line-height:1.7}
+        .int-none{background:#F0FAF0;border:1px solid #A5D6A7;border-radius:10px;padding:14px 16px;color:#2E7D32;font-size:12px}
+        .int-pick{text-align:center;padding:28px 16px;color:#CCC;font-size:12px}
+
+        /* Session Tracker */
+        .sesh-hdr{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:10px}
+        .sesh-title{font-family:'Playfair Display',serif;font-size:16px;color:#1A1A2E}
+        .sesh-date{font-family:'DM Mono',monospace;font-size:10px;color:#AAA;margin-top:2px}
+        .sesh-timer{font-family:'DM Mono',monospace;font-size:22px;font-weight:500;color:#1A1A2E;letter-spacing:1px;text-align:right}
+        .sesh-timer.ended{color:#CCC}
+        .timer-lbl{font-family:'DM Mono',monospace;font-size:9px;color:#CCC;text-align:right;margin-top:1px}
+        .dose-log{display:flex;flex-direction:column;gap:6px;margin-bottom:13px}
+        .dose-entry{display:flex;align-items:flex-start;gap:9px;padding:9px 12px;background:#FAFAF8;border-radius:8px;border-left:3px solid var(--c)}
+        .dose-entry.redose{border-left-style:dashed;opacity:.85}
+        .dtcol{font-family:'DM Mono',monospace;font-size:10px;color:#AAA;flex-shrink:0;padding-top:1px;min-width:44px}
+        .dinfo{flex:1}
+        .dsname{font-size:12px;font-weight:600;color:#1A1A2E}
+        .datag{font-family:'DM Mono',monospace;font-size:12px;color:var(--c);font-weight:500;margin-left:5px}
+        .dntxt{font-size:11px;color:#AAA;margin-top:2px}
+        .dago{font-family:'DM Mono',monospace;font-size:10px;color:#DDD;flex-shrink:0;white-space:nowrap}
+        .subcard{background:white;border:1px solid #ECEAE6;border-radius:10px;padding:12px 14px;margin-bottom:8px}
+        .schd{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+        .scname{font-size:12px;font-weight:600;color:#1A1A2E}
+        .sctot{font-family:'DM Mono',monospace;font-size:11px;color:var(--c);margin-left:auto}
+        .scmeta{font-size:11px;color:#AAA;line-height:1.5}
+        .rdbox{border-radius:7px;padding:9px 12px;margin-top:7px;font-size:12px;line-height:1.6}
+        .rdbox strong{display:block;margin-bottom:2px;font-size:12px}
+        .rdbtn{color:white;border:none;padding:5px 11px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;margin-top:6px;font-family:'DM Sans',sans-serif}
+        .progtrack{height:3px;background:#F0EEE8;border-radius:2px;margin-top:6px;overflow:hidden}
+        .progfill{height:100%;border-radius:2px;transition:width .5s}
+        .addform{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+        .flabel{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#AAA;margin-bottom:3px}
+        .finp{height:38px;border:1.5px solid #ECEAE6;border-radius:8px;padding:0 10px;font-size:12px;font-family:'DM Mono',monospace;color:#1A1A2E;outline:none;background:#FAFAF8;transition:border-color .2s;width:100%}
+        .finp:focus{border-color:#7B61FF;background:white}
+        .fsel{height:38px;border:1.5px solid #ECEAE6;border-radius:8px;padding:0 10px;font-size:12px;font-family:'DM Sans',sans-serif;color:#1A1A2E;outline:none;background:#FAFAF8;cursor:pointer;width:100%;appearance:none}
+        .fsel:focus{border-color:#7B61FF}
+        .addbtn{background:#1A1A2E;color:white;border:none;height:38px;padding:0 15px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif}
+        .addbtn:disabled{background:#CCC;cursor:not-allowed}
+        .endbtn{background:transparent;color:#C62828;border:1.5px solid #EF9A9A;padding:6px 13px;border-radius:7px;font-size:11px;font-weight:500;cursor:pointer;font-family:'DM Sans',sans-serif}
+        .newsesh{background:#7B61FF;color:white;border:none;padding:8px 15px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif}
+        .slist{display:flex;flex-direction:column;gap:6px;margin-bottom:11px}
+        .sitem{display:flex;align-items:center;gap:10px;padding:10px 13px;background:white;border:2px solid #ECEAE6;border-radius:9px;cursor:pointer;transition:all .15s}
+        .sitem:hover{border-color:#CCC}
+        .sitem.on{border-color:#7B61FF;background:#F0EEFF}
+        .siname{font-size:12px;font-weight:600;color:#1A1A2E}
+        .simeta{font-family:'DM Mono',monospace;font-size:10px;color:#AAA;margin-top:1px}
+        .ebadge{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;text-transform:uppercase;background:#F5F5F5;color:#AAA;padding:2px 6px;border-radius:4px;margin-left:auto}
+        .abadge{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;text-transform:uppercase;background:#E8F5E9;color:#2E7D32;padding:2px 6px;border-radius:4px;margin-left:auto}
+        .seclabel{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:#AAA;margin-bottom:8px}
+        .modal-overlay{position:fixed;inset:0;background:rgba(10,10,20,0.9);z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(6px)}
+        .modal{background:#1A1A2E;border-radius:18px;padding:30px 26px;max-width:480px;width:100%;border:1px solid rgba(255,255,255,0.1);box-shadow:0 24px 80px rgba(0,0,0,0.7)}
+        .modal-badge{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:3px;color:#FF6B6B;text-transform:uppercase;margin-bottom:12px}
+        .modal h2{font-family:'Playfair Display',serif;font-size:21px;color:white;margin-bottom:13px;line-height:1.3}
+        .modal-body{font-size:13px;color:#888;line-height:1.8;margin-bottom:16px}
+        .modal-body strong{color:#CCC}
+        .modal-body li{margin-bottom:4px;padding-left:4px}
+        .modal-body ul{padding-left:14px}
+        .modal-accept{width:100%;background:#7B61FF;color:white;border:none;padding:13px;border-radius:10px;font-family:'DM Sans',sans-serif;font-size:14px;font-weight:600;cursor:pointer}
+        .modal-decline{width:100%;background:transparent;color:#444;border:none;padding:9px;font-family:'DM Sans',sans-serif;font-size:11px;cursor:default;margin-top:5px;text-align:center}
+        @media(max-width:560px){
+          .irow,.int-grid,.addform{grid-template-columns:1fr}
+          .drow{flex-wrap:wrap;padding:10px 12px}
+          .damt{width:auto;min-width:100px}
+          .dlcol{width:100%;margin-bottom:2px}
+          .rhead,.drow{padding-left:13px;padding-right:13px}
+          .roa-grid{flex-direction:column}
+        }
+        @media print{.np{display:none!important}body{background:white}.w{padding:12px;max-width:100%}.rcard{box-shadow:none;break-inside:avoid}.modal-overlay{display:none}}
+      `}</style>
+
+      <div className="w">
+        {/* Terms Modal */}
+        {!accepted && (
+          <div className="modal-overlay">
+            <div className="modal">
+              <div className="modal-badge">Harm Reduction Reference Tool</div>
+              <h2>This tool is for education and harm reduction — not a guide to using drugs.</h2>
+              <div className="modal-body">
+                <p style={{marginBottom:12}}>
+                  <strong>What this is:</strong> A reference tool built on published research from Erowid, PsychonautWiki, DanceSafe, and MAPS. Its purpose is to provide accurate information so that people who encounter these substances — or know people who do — can make informed decisions and reduce risk of harm.
+                </p>
+                <p style={{marginBottom:12}}>
+                  <strong>What this is not:</strong> A recommendation to use any substance. Nothing here should be read as encouragement, endorsement, or instruction for drug use. If you are struggling with substance use, resources are available — SAMHSA helpline: <strong>1-800-662-4357</strong>.
+                </p>
+                <p style={{marginBottom:12}}>
+                  Accurate dosing information saves lives. Overdose and adverse reactions frequently result from lack of information, not from information itself. This tool exists because harm reduction works.
+                </p>
+                <p style={{fontSize:12,color:"#555",borderTop:"1px solid rgba(255,255,255,0.08)",paddingTop:11,marginTop:4}}>
+                  The creator of this tool accepts no liability for decisions made using this information. Many substances listed are controlled or illegal — you are responsible for knowing your local laws. By continuing you confirm you are 18 or older.
+                </p>
+              </div>
+              <button className="modal-accept" onClick={()=>setAccepted(true)}>I Understand — Open Reference Tool</button>
+              <div className="modal-decline">For substance use support: SAMHSA 1-800-662-4357 (free, confidential, 24/7)</div>
+            </div>
+          </div>
+        )}
+
+        {/* Header */}
+        <div className="hdr">
+          <div className="app-name">Psychonaut <em>Calculator</em></div>
+          <p>Evidence-based harm reduction · Accurate doses from Erowid, PsychonautWiki & MAPS · Always start low · Never use alone</p>
+        </div>
+
+        {/* Tabs */}
+        <div className="tabs np">
+          {["Calculator","Interactions","Session Tracker"].map(t=>
+            <button key={t} className={`tab ${tab===t?"on":""}`} onClick={()=>setTab(t)}>{t}</button>
+          )}
+        </div>
+
+        {/* ══ CALCULATOR ══ */}
+        {tab==="Calculator" && <>
+          {/* Weight */}
+          <div className="panel np">
+            <div className="plabel">Body Weight <span>· Used for DXM and Ibogaine weight-based dosing</span></div>
+            <div className="wrow">
+              <input className="winp" type="number" placeholder="—" value={weightVal} onChange={e=>setWeightVal(e.target.value)}/>
+              <div className="utog">
+                <button className={`ubtn ${weightUnit==="lbs"?"on":""}`} onClick={()=>setWeightUnit("lbs")}>lbs</button>
+                <button className={`ubtn ${weightUnit==="kg"?"on":""}`} onClick={()=>setWeightUnit("kg")}>kg</button>
+              </div>
+            </div>
+            {weightVal&&!validWeight&&<div className="whint">⚠ Enter valid weight (44–660 lbs / 20–300 kg)</div>}
+            {validWeight&&<div className="whint ok">✓ {weightKg.toFixed(1)} kg ({(weightKg*2.2046).toFixed(0)} lbs)</div>}
+          </div>
+
+          {/* No Safe Dose result */}
+          {sub?.noSafeDose && (
+            <div style={{background:"#1A1A2E",border:"2px solid #C62828",borderRadius:13,padding:"18px 20px",marginBottom:13}}>
+              <div style={{fontFamily:"'DM Mono',monospace",fontSize:10,letterSpacing:3,color:"#FF6B6B",textTransform:"uppercase",marginBottom:9}}>🚫 No Safe Dose — {sub.name}</div>
+              <div style={{color:"#EEE",fontSize:13,lineHeight:1.7,marginBottom:13}}>{sub.noSafeDoseMessage}</div>
+              {sub.noSafeDoseSteps&&<div style={{background:"rgba(255,255,255,0.05)",borderRadius:8,padding:"11px 13px"}}>
+                <div style={{fontFamily:"'DM Mono',monospace",fontSize:10,color:"#AAA",letterSpacing:1,textTransform:"uppercase",marginBottom:7}}>If you or someone needs help:</div>
+                {sub.noSafeDoseSteps.map((st,i)=><div key={i} style={{color:"#AAA",fontSize:12,lineHeight:1.6,marginBottom:4}}>→ {st}</div>)}
+              </div>}
+              <button onClick={()=>{setSelectedSub(null);setSearch("");}} style={{marginTop:13,background:"transparent",border:"1px solid #555",color:"#888",padding:"6px 14px",borderRadius:7,fontSize:12,cursor:"pointer",fontFamily:"'DM Sans',sans-serif"}}>← Back</button>
+            </div>
+          )}
+
+          {/* Normal flow */}
+          {!sub?.noSafeDose && <>
+            {/* Substance selector */}
+            <div className="panel np">
+              <div className="plabel">Select Compound</div>
+              <div className="swrap">
+                <span className="sicon">🔍</span>
+                <input ref={searchRef} className="sinp" placeholder="Search all compounds… (DMT, DXM, GHB, salvia, 4-AcO-DMT…)" value={search} onChange={e=>setSearch(e.target.value)}/>
+                {search&&<button className="sclear" onClick={()=>setSearch("")}>×</button>}
+              </div>
+
+              {sq.length>1 ? (
+                searchResults.length>0 ? <>
+                  {searchResults.filter(s=>!s.noSafeDose).length>0&&<>
+                    <div className="ssl">Compounds</div>
+                    <div className="sgrid">{searchResults.filter(s=>!s.noSafeDose).map(s=><SubCard key={s.id} s={s}/>)}</div>
+                  </>}
+                  {searchResults.filter(s=>s.noSafeDose).length>0&&<>
+                    <div className="ssl" style={{color:"#C62828"}}>⚠ No Safe Dose</div>
+                    <div className="sgrid">{searchResults.filter(s=>s.noSafeDose).map(s=>(
+                      <button key={s.id} className="no-safe-pill" onClick={()=>{setSelectedSub(s.id);setSelectedVariety(null);}}>
+                        <div className="no-safe-name">{s.name}</div>
+                        <div className="no-safe-aka">{s.aka}</div>
+                      </button>
+                    ))}</div>
+                  </>}
+                </> : <div style={{textAlign:"center",padding:"18px 0",color:"#CCC",fontSize:12}}>No compounds found for "{search}"</div>
+              ) : (
+                <div className="sgrid">
+                  {featuredSubs.map(s=><SubCard key={s.id} s={s}/>)}
+                  <button className="spill" style={{"--c":"#999","--bg":"#F5F5F5"}} onClick={()=>{setSearch(" ");setTimeout(()=>searchRef.current?.focus(),50);}}>
+                    <div style={{width:6,height:6,borderRadius:"50%",background:"#CCC",marginBottom:5}}/>
+                    <div className="sname" style={{color:"#AAA"}}>More compounds…</div>
+                    <div className="saka">4-AcO-DMT, DXM, GHB, salvia +</div>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Variety selector */}
+            {sub?.varieties && <div className="panel np" style={{"--c":sub.color,"--bg":sub.bg}}>
+              <div className="plabel">Source / Variety / Form</div>
+              <div className="vgrid">
+                {sub.varieties.map(v=>(
+                  <button key={v.id} className={`vrow ${selectedVariety===v.id?"on":""}`} style={{"--c":sub.color,"--bg":sub.bg}}
+                    onClick={()=>setSelectedVariety(selectedVariety===v.id?null:v.id)}>
+                    <div className="vradio">{selectedVariety===v.id&&<div className="vinner"/>}</div>
+                    <div>
+                      <div className="vlabel">{v.label}
+                        {v.mult!==null&&v.mult!==1.0&&<span className="vmult" style={{color:sub.color}}>{v.mult>1?`${v.mult}× potency`:`${Math.round(v.mult*100)}% potency`}</span>}
+                      </div>
+                      <div className="vnote">{v.note}</div>
+                      {v.mult===null&&<div className="vbad">⚠ DOSE CANNOT BE CALCULATED — source unverifiable</div>}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>}
+
+            {/* ROA selector */}
+            {sub && sub.roas.length > 1 && (
+              <div className="panel np" style={{"--c":sub.color,"--bg":sub.bg}}>
+                <div className="plabel">Route of Administration</div>
+                <div className="roa-grid">
+                  {sub.roas.map(r=>(
+                    <button key={r.id} className={`roa-btn ${selectedRoa===r.id?"on":""}`} style={{"--c":sub.color,"--bg":sub.bg}}
+                      onClick={()=>setSelectedRoa(selectedRoa===r.id?null:r.id)}>
+                      <span className="roa-icon">{r.icon}</span>
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+                {roa && <>
+                  <div className="roa-info" style={{"--c":sub.color}}>
+                    <div style={{fontSize:12,color:"#444",lineHeight:1.6,marginBottom:6}}>{roa.roaNote}</div>
+                    <div className="roa-info-row">
+                      <div className="roa-chip">Bioavailability: <strong>{roa.bio}</strong></div>
+                      <div className="roa-chip">Onset: <strong>{roa.onset}</strong></div>
+                      <div className="roa-chip">Peak: <strong>{roa.peak}</strong></div>
+                      <div className="roa-chip">Duration: <strong>{roa.duration}</strong></div>
+                    </div>
+                    {roa.adjustment && <div className="roa-adj">📐 Dose adjustment: {roa.adjustment}</div>}
+                    {roa.caution && <div className="roa-caution">⚠ {roa.caution}</div>}
+                  </div>
+                </>}
+              </div>
+            )}
+
+            {/* ROA info for single-ROA substances */}
+            {sub && sub.roas.length===1 && roa && (
+              <div className="panel np" style={{"--c":sub.color}}>
+                <div className="plabel">Route of Administration — {roa.icon} {roa.label}</div>
+                <div style={{fontSize:12,color:"#555",lineHeight:1.6,marginBottom:8}}>{roa.roaNote}</div>
+                <div className="roa-info-row">
+                  <div className="roa-chip">Bioavailability: <strong>{roa.bio}</strong></div>
+                  <div className="roa-chip">Onset: <strong>{roa.onset}</strong></div>
+                  <div className="roa-chip">Peak: <strong>{roa.peak}</strong></div>
+                  <div className="roa-chip">Duration: <strong>{roa.duration}</strong></div>
+                </div>
+                {roa.caution && <div className="roa-caution" style={{marginTop:8}}>⚠ {roa.caution}</div>}
+              </div>
+            )}
+
+            {/* Warnings */}
+            {sub && showPotencyWarn && <div className="pwarn" style={{background:"#FFF3CD",border:"1px solid #FFD700",color:"#7A5800"}}>
+              <strong>⚠ High-Potency Variety: {variety.label} (~{variety.mult}× average)</strong>
+              Doses and mg equivalents below are fully adjusted. Treat as a first-time dose even if experienced with average strains.
+            </div>}
+            {sub && showUnverifiable && <div className="pwarn" style={{background:"#FFEBEE",border:"1px solid #FFCDD2",color:"#C62828"}}>
+              <strong>⚠ Cannot Calculate a Safe Dose for This Source</strong>
+              {variety.note} Start with a very small test amount and wait the full onset before considering more.
+            </div>}
+
+            {/* Dose table */}
+            {sub && roa && (!sub.roas.length>1 || selectedRoa) && (
+              <div>
+                <div className="rcard" style={{"--c":sub.color,"--bg":sub.bg}}>
+                  <div className="rhead">
+                    <div className="rtitle">{sub.name}</div>
+                    <div className="rsub">
+                      {roa.icon} {roa.label} · {variety?variety.label:"select variety above for adjusted doses"} · Source: Erowid / PsychonautWiki
+                    </div>
+                  </div>
+                  {roa.warningZone && <div className="wzone">{roa.warningZone.label}</div>}
+                  {roa.doses.map(dose=>{
+                    const calc = showUnverifiable ? null : calcDose(dose, roa);
+                    const formatted = fmtDose(dose, roa, calc);
+                    const sf = SC[dose.safety];
+                    let displayAmt = "", isMuted = false;
+                    if(showUnverifiable){ displayAmt="unverifiable"; isMuted=true; }
+                    else if(!calc && roa.isWeightBased){ displayAmt="enter weight ↑"; isMuted=true; }
+                    else if(formatted){ displayAmt=formatted; }
+                    else { displayAmt="—"; isMuted=true; }
+
+                    // Shroom mg equiv
+                    let mgEq = null;
+                    if(sub.showMgEquiv && roa.isGrams && !showUnverifiable && calc) {
+                      const vid = variety?.id || "cubensis";
+                      const eq = shroomEquiv(calc[0], calc[1], vid);
+                      if(eq) mgEq = `≈ ${eq.lo}–${eq.hi} mg psilocybin`;
+                    }
+
+                    return (
+                      <div key={dose.label} className="drow">
+                        <div className="dlcol">
+                          <div className="dname">{dose.label}</div>
+                          <div className="dsafe" style={{background:sf.bg,color:sf.text}}>{sf.label}</div>
+                        </div>
+                        <div>
+                          <div className={`damt ${isMuted?"muted":""}`}>{displayAmt}</div>
+                          {mgEq && <div className="dmgeq">{mgEq}</div>}
+                        </div>
+                        <div className="ddesc">{dose.desc}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="irow">
+                  <div className="ibox"><div className="ititle">📋 Clinical Notes</div><p>{sub.notes}</p></div>
+                  <div className="ibox wbox"><div className="ititle">⚠ Safety Warning</div><p>{sub.warning}</p></div>
+                </div>
+              </div>
+            )}
+
+            {sub && sub.roas.length>1 && !selectedRoa && (
+              <div style={{textAlign:"center",padding:"30px 18px",color:"#CCC"}}>
+                <div style={{fontSize:28,marginBottom:7}}>↑</div>
+                <div style={{fontSize:13}}>Select a route of administration above to see dose ranges</div>
+              </div>
+            )}
+
+            {!sub && (
+              <div style={{textAlign:"center",padding:"40px 18px",color:"#CCC"}}>
+                <div style={{fontSize:30,marginBottom:7}}>↑</div>
+                <div style={{fontSize:13}}>Select a compound above to see dosing ranges</div>
+                <div style={{fontSize:11,marginTop:5,color:"#DDD"}}>Search for 5-MeO-DMT, DXM, GHB, salvia, and more</div>
+              </div>
+            )}
+          </>}
+
+          <Disclaimer/>
+        </>}
+
+        {/* ══ INTERACTIONS ══ */}
+        {tab==="Interactions" && <>
+          <div className="panel">
+            <div className="plabel">Drug Interaction Checker</div>
+            <input className="sinp" style={{marginBottom:12,paddingLeft:13}} placeholder="Filter list…" value={intSearch} onChange={e=>setIntSearch(e.target.value)}/>
+            <div className="int-grid">
+              <div>
+                <div className="int-col-label">Compound A</div>
+                {substances.filter(s=>!s.noSafeDose&&(s.name.toLowerCase().includes(intSearch.toLowerCase())||s.aka?.toLowerCase().includes(intSearch.toLowerCase()))).map(s=>(
+                  <button key={s.id} className={`int-pill ${subA===s.id?"onA":""}`} style={{"--c":s.color,"--bg":s.bg}} onClick={()=>setSubA(subA===s.id?null:s.id)}>
+                    <div style={{width:6,height:6,borderRadius:"50%",background:s.color,flexShrink:0}}/><div className="int-pill-name">{s.name}</div>
+                  </button>
+                ))}
+              </div>
+              <div>
+                <div className="int-col-label">Compound B</div>
+                {substances.filter(s=>!s.noSafeDose&&(s.name.toLowerCase().includes(intSearch.toLowerCase())||s.aka?.toLowerCase().includes(intSearch.toLowerCase()))).map(s=>(
+                  <button key={s.id} className={`int-pill ${subB===s.id?"onB":""}`} style={{"--c":s.color,"--bg":s.bg}} onClick={()=>setSubB(subB===s.id?null:s.id)}>
+                    <div style={{width:6,height:6,borderRadius:"50%",background:s.color,flexShrink:0}}/><div className="int-pill-name">{s.name}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+            {!subA||!subB ? <div className="int-pick">Select one compound in each column</div>
+            : subA===subB ? <div style={{background:"#F5F5F5",borderRadius:10,padding:"13px 15px",color:"#AAA",fontSize:12,textAlign:"center"}}>Select two different compounds.</div>
+            : (()=>{
+                const ix=interactions.find(i=>(i.a===subA&&i.b===subB)||(i.a===subB&&i.b===subA));
+                if(ix){const ic=iColors[ix.level];return<div className="int-result" style={{background:ic.bg,border:`1px solid ${ic.border}`,color:ic.text}}><div className="int-result-title"><span>{ic.icon}</span><span>{ic.label}: {ix.title}</span></div><div className="int-result-desc">{ix.desc}</div></div>;}
+                return<div className="int-none"><strong style={{display:"block",marginBottom:4}}>✓ No documented major interaction found</strong>No specific dangerous interaction documented in harm reduction literature. This does not mean combining is safe — all polydrug use increases unpredictability. Use reduced doses of both and have a sober sitter.</div>;
+              })()}
+          </div>
+          <Disclaimer/>
+        </>}
+
+        {/* ══ SESSION TRACKER ══ */}
+        {tab==="Session Tracker" && <>
+          <div className="panel">
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12,flexWrap:"wrap",gap:10}}>
+              <div className="plabel" style={{margin:0}}>Sessions</div>
+              <button className="newsesh" onClick={()=>setShowNewSesh(s=>!s)}>+ New Session</button>
+            </div>
+            {showNewSesh&&<div style={{background:"#F8F7F4",border:"1.5px solid #ECEAE6",borderRadius:8,padding:"10px 12px",marginBottom:10,display:"flex",gap:8,flexWrap:"wrap"}}>
+              <input className="finp" style={{flex:1,minWidth:130}} placeholder="Session name (optional)" value={newSeshName} onChange={e=>setNewSeshName(e.target.value)}/>
+              <button className="addbtn" onClick={startSession}>Start</button>
+            </div>}
+            {sessions.length===0
+              ? <div style={{textAlign:"center",padding:"16px 0",color:"#CCC",fontSize:12}}>{storageReady?"No sessions yet. Start one above.":"Loading sessions…"}</div>
+              : <div className="slist">
+                  {sessions.map((s,i)=>(
+                    <div key={i} className={`sitem ${activeIdx===i?"on":""}`} onClick={()=>setActiveIdx(i)}>
+                      <div><div className="siname">{s.name}</div><div className="simeta">{fmtTime(s.startTime)} · {s.doses.length} dose{s.doses.length!==1?"s":""}</div></div>
+                      <div className={s.ended?"ebadge":"abadge"}>{s.ended?"Ended":"Active"}</div>
+                    </div>
+                  ))}
+                  <button onClick={async()=>{if(window.confirm("Clear all saved sessions?")){setSessions([]);setActiveIdx(null);try{localStorage.removeItem("psychonaut_v2");}catch(e){}}}} style={{marginTop:3,background:"transparent",border:"none",color:"#C62828",fontSize:11,fontFamily:"'DM Mono',monospace",cursor:"pointer",padding:"5px 0"}}>
+                    ✕ Clear all sessions
+                  </button>
+                </div>}
+          </div>
+
+          {session&&<div className="panel">
+            <div className="sesh-hdr">
+              <div><div className="sesh-title">{session.name}</div><div className="sesh-date">Started {fmtTime(session.startTime)} · {new Date(session.startTime).toLocaleDateString()}</div></div>
+              <div>
+                <div className={`sesh-timer ${session.ended?"ended":""}`}>{session.ended?fmtElapsed(session.endTime-session.startTime):fmtElapsed(now-session.startTime)}</div>
+                <div className="timer-lbl">{session.ended?"total duration":"session running"}</div>
+              </div>
+            </div>
+
+            {summary.length>0&&<>
+              <div className="seclabel">Substance Summary</div>
+              {summary.map(entry=>{
+                const rs=entry.rs;
+                let rBg="#F0FAF0",rBd="#A5D6A7",rTx="#2E7D32";
+                if(rs&&!rs.canRedose){rBg="#F5F5F5";rBd="#DDD";rTx="#999";}
+                if(rs&&rs.alreadyRedosed){rBg="#FFF8F0";rBd="#FFD9A8";rTx="#7A3800";}
+                const pct=rs?Math.min(100,(rs.elapsed/rs.minWait)*100):0;
+                return<div key={entry.substanceId} className="subcard" style={{"--c":entry.color}}>
+                  <div className="schd"><div style={{width:8,height:8,borderRadius:"50%",background:entry.color,flexShrink:0}}/><div className="scname">{entry.substanceName}</div><div className="sctot">{Math.round(entry.total*10)/10} {entry.doses[0]?.unit} total</div></div>
+                  <div className="scmeta">{entry.doses.length} dose{entry.doses.length!==1?"s":""} · First at {fmtTime(entry.first.timestamp)} · Last at {fmtTime(entry.last.timestamp)}</div>
+                  {rs&&!session.ended&&<div className="rdbox" style={{background:rBg,border:`1px solid ${rBd}`,color:rTx}}>
+                    {rs.alreadyRedosed?<><strong>✓ Redose already logged</strong>{entry.so?.redoseNote}</>
+                    :rs.canRedose?<>
+                      <strong>✓ Redose window open</strong>
+                      Suggested: <strong>{rs.suggestedAmt} {entry.doses[0]?.unit}</strong>. {entry.so?.redoseNote}
+                      <br/><button className="rdbtn" style={{background:entry.color}} onClick={()=>addRedose(entry.first)}>Log Redose ({rs.suggestedAmt} {entry.doses[0]?.unit})</button>
+                    </>:<>
+                      <strong>⏳ Redose window not yet open</strong>
+                      Wait {fmtElapsed(rs.minWait-rs.elapsed)} more. {entry.so?.redoseNote}
+                      <div className="progtrack"><div className="progfill" style={{width:`${pct}%`,background:entry.color}}/></div>
+                    </>}
+                  </div>}
+                  {entry.so&&!entry.so.redoseAllowed&&!session.ended&&<div className="rdbox" style={{background:"#FFF8F0",border:"1px solid #FFD9A8",color:"#7A3800"}}><strong>⚠ Redosing not recommended</strong> {entry.so.redoseNote}</div>}
+                </div>;
+              })}
+            </>}
+
+            {session.doses.length>0&&<>
+              <div className="seclabel" style={{marginTop:13}}>Dose Log</div>
+              <div className="dose-log">{session.doses.map(d=>(
+                <div key={d.id} className={`dose-entry ${d.type}`} style={{"--c":d.color}}>
+                  <div className="dtcol">{fmtTime(d.timestamp)}</div>
+                  <div className="dinfo">
+                    <div style={{display:"flex",alignItems:"center",flexWrap:"wrap",gap:4}}>
+                      <span className="dsname">{d.substanceName}</span><span className="datag">{d.amount} {d.unit}</span>
+                      {d.type==="redose"&&<span style={{fontFamily:"'DM Mono',monospace",fontSize:9,letterSpacing:1,textTransform:"uppercase",background:"#F0EEF8",color:"#7B61FF",padding:"2px 4px",borderRadius:3}}>redose</span>}
+                    </div>
+                    {d.note&&<div className="dntxt">{d.note}</div>}
+                  </div>
+                  <div className="dago">{fmtElapsed(now-d.timestamp)} ago</div>
+                </div>
+              ))}</div>
+            </>}
+
+            {!session.ended&&<>
+              <div className="seclabel" style={{marginTop:13}}>Log a Dose</div>
+              <div className="addform">
+                <div style={{gridColumn:"1 / -1"}}>
+                  <div className="flabel">Compound</div>
+                  <select className="fsel" value={newSubId} onChange={e=>{setNewSubId(e.target.value);const s=substances.find(x=>x.id===e.target.value);setNewDoseUnit(s?.roas?.[0]?.unit||"mg");}}>
+                    <option value="">Select compound…</option>
+                    {substances.filter(s=>!s.noSafeDose).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                </div>
+                <div><div className="flabel">Amount</div><input className="finp" type="number" placeholder="0" value={newDoseAmt} onChange={e=>setNewDoseAmt(e.target.value)} min="0" step="any"/></div>
+                <div><div className="flabel">Unit</div><input className="finp" placeholder="mg, g, µg…" value={newDoseUnit} onChange={e=>setNewDoseUnit(e.target.value)}/></div>
+                <div style={{gridColumn:"1 / -1"}}><div className="flabel">Note (optional)</div><input className="finp" placeholder="e.g. oral, slight anxiety beforehand…" value={newNote} onChange={e=>setNewNote(e.target.value)}/></div>
+                <div style={{gridColumn:"1 / -1",display:"flex",gap:8,justifyContent:"space-between",alignItems:"center",flexWrap:"wrap"}}>
+                  <button className="addbtn" onClick={addDose} disabled={!newSubId||!newDoseAmt}>+ Log Dose</button>
+                  <button className="endbtn" onClick={endSession}>End Session</button>
+                </div>
+              </div>
+            </>}
+
+            {session.ended&&<div style={{background:"#F5F5F5",borderRadius:8,padding:"11px 13px",textAlign:"center",color:"#AAA",fontSize:12,marginTop:8}}>
+              Session ended · Total duration: <strong style={{color:"#777"}}>{fmtElapsed(session.endTime-session.startTime)}</strong>
+            </div>}
+          </div>}
+
+          <Disclaimer/>
+        </>}
+      </div>
+    </div>
+  );
+}
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
